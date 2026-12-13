@@ -224,13 +224,12 @@ def build_clean_sticker_thumb(
     query: str, urdu_label: str, out_path: str, w: int = 260, h: int = 190
 ) -> str:
   low = f"{query} {urdu_label}".lower()
-  img = Image.new("RGB", (w, h), (255, 255, 255))
+  img = Image.new("RGB", (w, h), (248, 250, 249))
   draw = ImageDraw.Draw(img)
 
   cx, cy = w // 2, h // 2 + 8
 
   if any(k in low for k in ["money", "cash", "coin", "دولت", "پیسہ", "مال"]):
-    # Stacked cash bills at top of money bag
     for bx_off, by_off, col in [
         (-20, -58, (76, 162, 92)),
         (6, -64, (98, 184, 114)),
@@ -243,12 +242,11 @@ def build_clean_sticker_thumb(
           outline=(26, 74, 38),
           width=2,
       )
-    # Shaded brown money sack + red tie ribbon + $ emblem
     draw.ellipse(
         [cx - 46, cy - 22, cx + 46, cy + 56],
         fill=(188, 134, 72),
         outline=(86, 52, 20),
-        width=4,
+        width=3,
     )
     draw.ellipse(
         [cx - 32, cy - 12, cx + 22, cy + 44],
@@ -265,7 +263,6 @@ def build_clean_sticker_thumb(
     draw.text((cx, cy + 18), "$", fill=(54, 34, 14), font=f, anchor="mm")
 
   elif any(k in low for k in ["family", "parent", "love", "رشتے", "ماں", "باپ", "ملاقات"]):
-    # Multi-person shaded family group with soft floor shadow
     draw.ellipse([cx - 88, cy + 48, cx + 88, cy + 62], fill=(224, 228, 234))
     members = [
         (-70, -18, 12, 26, (66, 134, 224), (42, 62, 110)),
@@ -305,20 +302,19 @@ def build_clean_sticker_thumb(
       )
 
   elif any(k in low for k in ["mistake", "error", "غلطیاں", "گناہ", "غلط"]):
-    # Shaded 3D-style figure holding green check and red cross badges
     draw.ellipse([cx - 58, cy + 46, cx + 58, cy + 60], fill=(224, 228, 234))
     draw.ellipse(
         [cx - 16, cy - 52, cx + 16, cy - 20],
         fill=(226, 230, 238),
         outline=(68, 74, 86),
-        width=3,
+        width=2,
     )
     draw.rounded_rectangle(
         [cx - 20, cy - 18, cx + 20, cy + 22],
         radius=10,
         fill=(226, 230, 238),
         outline=(68, 74, 86),
-        width=3,
+        width=2,
     )
     draw.rounded_rectangle(
         [cx - 15, cy + 20, cx - 3, cy + 52],
@@ -337,88 +333,84 @@ def build_clean_sticker_thumb(
     draw.line(
         [(cx - 18, cy - 8), (cx - 42, cy - 24)],
         fill=(176, 182, 192),
-        width=7,
+        width=6,
     )
     draw.line(
         [(cx + 18, cy - 8), (cx + 42, cy - 24)],
         fill=(176, 182, 192),
-        width=7,
+        width=6,
     )
-    # Green check circle
     draw.ellipse(
         [cx - 70, cy - 56, cx - 32, cy - 18],
         fill=(38, 186, 82),
         outline=(16, 96, 40),
-        width=3,
+        width=2,
     )
     draw.line(
         [(cx - 60, cy - 36), (cx - 53, cy - 28), (cx - 41, cy - 45)],
         fill=(255, 255, 255),
-        width=5,
+        width=4,
     )
-    # Red cross circle
     draw.ellipse(
         [cx + 32, cy - 56, cx + 70, cy - 18],
         fill=(228, 46, 58),
         outline=(126, 16, 26),
-        width=3,
+        width=2,
     )
     draw.line(
         [(cx + 42, cy - 46), (cx + 60, cy - 28)],
         fill=(255, 255, 255),
-        width=5,
+        width=4,
     )
     draw.line(
         [(cx + 60, cy - 46), (cx + 42, cy - 28)],
         fill=(255, 255, 255),
-        width=5,
+        width=4,
     )
 
   elif any(k in low for k in ["forgive", "dua", "pray", "sorry", "معافی", "دعا", "توبہ"]):
-    # Raised dua / forgiveness hands outline + warm yellow fill
     draw.rounded_rectangle(
         [cx - 34, cy - 28, cx - 10, cy + 44],
         radius=10,
-        fill=(252, 224, 92),
-        outline=(24, 28, 36),
-        width=4,
+        fill=(248, 214, 82),
+        outline=(55, 45, 20),
+        width=3,
     )
     draw.rounded_rectangle(
         [cx + 10, cy - 28, cx + 34, cy + 44],
         radius=10,
-        fill=(252, 224, 92),
-        outline=(24, 28, 36),
-        width=4,
+        fill=(248, 214, 82),
+        outline=(55, 45, 20),
+        width=3,
     )
     draw.rounded_rectangle(
         [cx - 44, cy + 12, cx - 18, cy + 48],
         radius=10,
-        fill=(252, 224, 92),
-        outline=(24, 28, 36),
-        width=4,
+        fill=(248, 214, 82),
+        outline=(55, 45, 20),
+        width=3,
     )
     draw.rounded_rectangle(
         [cx + 18, cy + 12, cx + 44, cy + 48],
         radius=10,
-        fill=(252, 224, 92),
-        outline=(24, 28, 36),
-        width=4,
+        fill=(248, 214, 82),
+        outline=(55, 45, 20),
+        width=3,
     )
 
   elif any(k in low for k in ["mosque", "masjid", "quran", "prayer", "مسجد", "نماز"]):
-    # Dome + open book on stand
     draw.pieslice(
         [cx - 48, cy - 38, cx + 48, cy + 38],
         180,
         360,
-        fill=(24, 154, 102),
-        outline=(16, 95, 62),
-        width=3,
+        fill=(20, 132, 92),
+        outline=(14, 82, 56),
+        width=2,
     )
     draw.rectangle(
         [cx - 48, cy - 2, cx + 48, cy + 36],
         fill=(246, 242, 230),
-        outline=(120, 120, 120),
+        outline=(140, 145, 140),
         width=2,
     )
     draw.polygon(
@@ -438,7 +430,7 @@ def build_clean_sticker_thumb(
             (cx - 34, cy + 26),
         ],
         fill=(255, 252, 240),
-        outline=(90, 90, 90),
+        outline=(110, 110, 110),
     )
     draw.polygon(
         [
@@ -448,7 +440,7 @@ def build_clean_sticker_thumb(
             (cx + 34, cy + 26),
         ],
         fill=(255, 252, 240),
-        outline=(90, 90, 90),
+        outline=(110, 110, 110),
     )
 
   elif any(k in low for k in ["sleep", "bed", "night", "سوتا", "نیند"]):
@@ -471,10 +463,10 @@ def build_clean_sticker_thumb(
         fill=(46, 114, 212),
     )
     draw.ellipse(
-        [cx + 18, cy - 56, cx + 52, cy - 22], fill=(250, 204, 42)
+        [cx + 18, cy - 56, cx + 52, cy - 22], fill=(242, 194, 58)
     )
     draw.ellipse(
-        [cx + 28, cy - 60, cx + 58, cy - 30], fill=(255, 255, 255)
+        [cx + 28, cy - 60, cx + 58, cy - 30], fill=(248, 250, 249)
     )
 
   elif any(k in low for k in ["football", "ball", "sport", "play", "کھیلتا", "کھیل"]):
@@ -482,27 +474,27 @@ def build_clean_sticker_thumb(
     draw.ellipse(
         [cx - r, cy - r, cx + r, cy + r],
         fill=(252, 252, 252),
-        outline=(25, 28, 34),
-        width=4,
+        outline=(45, 52, 62),
+        width=3,
     )
-    draw.regular_polygon((cx, cy, 15), 5, fill=(28, 32, 38))
+    draw.regular_polygon((cx, cy, 15), 5, fill=(38, 44, 52))
     for ang_deg in range(0, 360, 72):
       rad = math.radians(ang_deg)
       x1 = cx + 15 * math.cos(rad)
       y1 = cy + 15 * math.sin(rad)
       x2 = cx + (r - 2) * math.cos(rad)
       y2 = cy + (r - 2) * math.sin(rad)
-      draw.line([(x1, y1), (x2, y2)], fill=(28, 32, 38), width=3)
+      draw.line([(x1, y1), (x2, y2)], fill=(38, 44, 52), width=2)
 
   else:
     draw.ellipse(
         [cx - 42, cy - 42, cx + 42, cy + 42],
-        fill=(244, 248, 252),
-        outline=(28, 36, 52),
-        width=4,
+        fill=(238, 246, 242),
+        outline=(24, 108, 76),
+        width=3,
     )
     draw.ellipse(
-        [cx - 12, cy - 12, cx + 12, cy + 12], fill=(28, 36, 52)
+        [cx - 12, cy - 12, cx + 12, cy + 12], fill=(24, 108, 76)
     )
 
   img.save(out_path)
@@ -533,51 +525,81 @@ def fetch_option_photo(query: str, urdu_label: str, out_path: str) -> str:
   return build_clean_sticker_thumb(query, urdu_label, out_path)
 
 
-def fit_photo(path: str, w: int, h: int) -> Image.Image:
+def fit_rounded_photo(path: str, w: int, h: int, radius: int = 20) -> Image.Image:
   im = Image.open(path).convert("RGB")
   scale = max(w / im.width, h / im.height)
   nw, nh = max(1, int(im.width * scale)), max(1, int(im.height * scale))
   im = im.resize((nw, nh), Image.Resampling.LANCZOS)
   x0 = max(0, (nw - w) // 2)
   y0 = max(0, (nh - h) // 2)
-  return im.crop((x0, y0, x0 + w, y0 + h))
+  cropped = im.crop((x0, y0, x0 + w, y0 + h)).convert("RGBA")
+
+  mask = Image.new("L", (w, h), 0)
+  mdraw = ImageDraw.Draw(mask)
+  mdraw.rounded_rectangle([0, 0, w, h], radius=radius, fill=255)
+  cropped.putalpha(mask)
+  return cropped
 
 
-def make_smooth_background() -> Image.Image:
-  base = Image.new("RGB", (W, H), (22, 152, 110))
+def make_madinah_background() -> Image.Image:
+  # Deep emerald-to-midnight background with warm Madinah gold/emerald glow
+  base = Image.new("RGB", (W, H), (10, 42, 36))
   draw = ImageDraw.Draw(base)
   for y in range(H):
     t = y / H
-    r = int(20 + 14 * t)
-    g = int(162 - 48 * t)
-    b = int(116 - 28 * t)
+    r = int(10 + 8 * t)
+    g = int(46 + 34 * math.sin(t * math.pi) - 10 * t)
+    b = int(38 + 26 * t)
     draw.line([(0, y), (W, y)], fill=(r, g, b))
 
+  # Soft warm gold light & emerald aura
   glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
   gdraw = ImageDraw.Draw(glow)
-  gdraw.ellipse([90, 140, 990, 740], fill=(135, 255, 205, 70))
-  glow = glow.filter(ImageFilter.GaussianBlur(70))
-  return Image.alpha_composite(base.convert("RGBA"), glow).convert("RGB")
+  gdraw.ellipse([120, 120, 960, 620], fill=(212, 175, 55, 42))
+  gdraw.ellipse([60, 760, 1020, 1620], fill=(28, 128, 96, 55))
+  glow = glow.filter(ImageFilter.GaussianBlur(95))
+  composed = Image.alpha_composite(base.convert("RGBA"), glow)
+
+  # Subtle geometric Islamic arch silhouette at bottom
+  arch = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+  adraw = ImageDraw.Draw(arch)
+  for offset_x, arch_w, arch_top, alpha in [
+      (220, 640, 1460, 26),
+      (50, 320, 1560, 20),
+      (710, 320, 1560, 20),
+  ]:
+    adraw.pieslice(
+        [offset_x, arch_top, offset_x + arch_w, arch_top + arch_w],
+        180,
+        360,
+        fill=(235, 205, 110, alpha),
+    )
+    adraw.rectangle(
+        [offset_x, arch_top + arch_w // 2, offset_x + arch_w, H],
+        fill=(235, 205, 110, alpha),
+    )
+  arch = arch.filter(ImageFilter.GaussianBlur(12))
+  return Image.alpha_composite(composed, arch).convert("RGB")
 
 
-def draw_smooth_card(
+def draw_soft_card(
     canvas_rgba: Image.Image,
     box: list[int],
     radius: int,
     fill: tuple[int, int, int, int],
     outline: tuple[int, int, int, int],
-    glow_color: tuple[int, int, int, int],
-    width: int = 6,
+    shadow_color: tuple[int, int, int, int] = (4, 16, 14, 115),
+    width: int = 3,
 ):
-  glow = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
-  gdraw = ImageDraw.Draw(glow)
-  gdraw.rounded_rectangle(
-      [box[0] - 8, box[1] - 8, box[2] + 8, box[3] + 8],
-      radius=radius + 6,
-      fill=glow_color,
+  shadow = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
+  sdraw = ImageDraw.Draw(shadow)
+  sdraw.rounded_rectangle(
+      [box[0], box[1] + 10, box[2], box[3] + 14],
+      radius=radius,
+      fill=shadow_color,
   )
-  glow = glow.filter(ImageFilter.GaussianBlur(14))
-  canvas_rgba.alpha_composite(glow)
+  shadow = shadow.filter(ImageFilter.GaussianBlur(16))
+  canvas_rgba.alpha_composite(shadow)
 
   layer = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
   ldraw = ImageDraw.Draw(layer)
@@ -594,42 +616,56 @@ def render_base_card_png(
     timer_num: int | None = None,
     show_answer: bool = False,
 ) -> str:
-  bg = make_smooth_background().convert("RGBA")
-  badge_font = get_latin_font(44)
-  timer_font = get_latin_font(60)
+  bg = make_madinah_background().convert("RGBA")
+  badge_font = get_latin_font(36)
+  timer_font = get_latin_font(54)
 
-  draw_smooth_card(
+  # Top gold accent pill above question card
+  draw_soft_card(
       bg,
-      [54, 175, 1026, 595],
-      radius=38,
-      fill=(255, 255, 255, 255),
-      outline=(15, 20, 28, 255),
-      glow_color=(135, 255, 200, 95),
-      width=6,
+      [310, 108, 770, 164],
+      radius=28,
+      fill=(22, 64, 54, 235),
+      outline=(218, 178, 76, 220),
+      shadow_color=(4, 16, 14, 90),
+      width=2,
   )
 
+  # Main Question Card (soft warm ivory with subtle gold border)
+  draw_soft_card(
+      bg,
+      [58, 192, 1022, 588],
+      radius=34,
+      fill=(252, 250, 244, 252),
+      outline=(214, 176, 82, 210),
+      shadow_color=(4, 16, 14, 120),
+      width=3,
+  )
+
+  # Countdown progress bar
   if timer_num is not None and not show_answer:
-    bx1, by1, bx2, by2 = 85, 622, 865, 666
-    draw_smooth_card(
+    bx1, by1, bx2, by2 = 84, 616, 996, 650
+    draw_soft_card(
         bg,
         [bx1, by1, bx2, by2],
-        radius=18,
-        fill=(225, 234, 244, 255),
-        outline=(20, 25, 35, 255),
-        glow_color=(255, 220, 90, 90),
-        width=4,
+        radius=17,
+        fill=(18, 56, 48, 230),
+        outline=(214, 176, 82, 140),
+        shadow_color=(4, 16, 14, 70),
+        width=2,
     )
-    frac = max(0.05, min(1.0, timer_num / 5.0))
-    fw = int((bx2 - bx1 - 12) * frac)
+    frac = max(0.06, min(1.0, timer_num / 5.0))
+    fw = max(24, int((bx2 - bx1 - 10) * frac))
     bdraw = ImageDraw.Draw(bg)
     bdraw.rounded_rectangle(
-        [bx1 + 6, by1 + 6, bx1 + 6 + fw, by2 - 6],
+        [bx1 + 5, by1 + 5, bx1 + 5 + fw, by2 - 5],
         radius=12,
-        fill=(235, 25, 115),
+        fill=(226, 182, 72, 255),
     )
 
-  start_y = 690
-  row_h = 200
+  # 3 Option Rows
+  start_y = 678
+  row_h = 192
   gap = 22
   correct_idx = item.get("correct_index", 0)
 
@@ -638,67 +674,79 @@ def render_base_card_png(
     y2 = y1 + row_h
     is_win = show_answer and (idx == correct_idx)
 
-    fill_col = (255, 244, 145, 255) if is_win else (255, 255, 255, 255)
-    out_col = (18, 145, 62, 255) if is_win else (15, 20, 28, 255)
-    glow_col = (255, 225, 70, 165) if is_win else (255, 245, 180, 75)
-    b_w = 8 if is_win else 6
+    if is_win:
+      fill_col = (255, 247, 204, 255)
+      out_col = (46, 175, 102, 255)
+      b_w = 4
+    else:
+      fill_col = (252, 250, 244, 248)
+      out_col = (214, 176, 82, 165)
+      b_w = 3
 
-    draw_smooth_card(
+    draw_soft_card(
         bg,
-        [54, y1, 895, y2],
-        radius=32,
+        [58, y1, 1022, y2],
+        radius=28,
         fill=fill_col,
         outline=out_col,
-        glow_color=glow_col,
+        shadow_color=(4, 16, 14, 105),
         width=b_w,
     )
 
-    row_draw = ImageDraw.Draw(bg)
-    photo = fit_photo(thumb_paths[idx], 230, row_h - 28)
-    bg.paste(photo, (82, y1 + 14))
+    # Rounded thumbnail on left + clean letter badge
+    thumb_w, thumb_h = 200, row_h - 32
+    thumb_x, thumb_y = 78, y1 + 16
+    rounded_photo = fit_rounded_photo(thumb_paths[idx], thumb_w, thumb_h, radius=20)
+    bg.alpha_composite(rounded_photo, (thumb_x, thumb_y))
 
     b_letter = ["A", "B", "C"][idx]
+    badge_x1, badge_y1 = thumb_x + 10, thumb_y + 10
+    badge_x2, badge_y2 = badge_x1 + 48, badge_y1 + 44
+    row_draw = ImageDraw.Draw(bg)
     row_draw.rounded_rectangle(
-        [82, y1 + 14, 130, y1 + 60],
+        [badge_x1, badge_y1, badge_x2, badge_y2],
         radius=12,
-        fill=(18, 135, 62) if is_win else (20, 28, 45),
+        fill=(22, 122, 74, 255) if is_win else (18, 54, 46, 245),
+        outline=(226, 182, 72, 220),
+        width=2,
     )
     row_draw.text(
-        (106, y1 + 37),
+        ((badge_x1 + badge_x2) // 2, (badge_y1 + badge_y2) // 2),
         b_letter,
-        fill=(255, 255, 255),
+        fill=(255, 248, 220, 255),
         font=badge_font,
         anchor="mm",
     )
 
+  # Timer number or Answer banner
   if timer_num is not None and not show_answer:
-    draw_smooth_card(
+    draw_soft_card(
         bg,
-        [385, 1340, 565, 1445],
+        [445, 1326, 635, 1426],
         radius=28,
-        fill=(18, 24, 36, 255),
-        outline=(255, 215, 70, 255),
-        glow_color=(255, 215, 70, 140),
-        width=5,
+        fill=(16, 52, 44, 245),
+        outline=(226, 182, 72, 235),
+        shadow_color=(4, 16, 14, 110),
+        width=3,
     )
     fdraw = ImageDraw.Draw(bg)
     fdraw.text(
-        (475, 1392),
+        (540, 1376),
         str(timer_num),
-        fill=(255, 228, 85, 255),
+        fill=(248, 212, 92, 255),
         font=timer_font,
         anchor="mm",
     )
 
   if show_answer and item.get("answer_label"):
-    draw_smooth_card(
+    draw_soft_card(
         bg,
-        [54, 1340, 895, 1445],
+        [58, 1326, 1022, 1426],
         radius=28,
-        fill=(14, 120, 56, 255),
-        outline=(255, 255, 255, 255),
-        glow_color=(55, 245, 125, 155),
-        width=6,
+        fill=(20, 118, 72, 250),
+        outline=(232, 194, 88, 240),
+        shadow_color=(4, 16, 14, 120),
+        width=3,
     )
 
   bg.convert("RGB").save(out_png)
@@ -715,32 +763,38 @@ def render_slot_clip_with_ffmpeg(
   filters = [f"scale={W}:{H},fps=30,format=yuv420p"]
   font_arg = escape_drawtext(URDU_FONT_FILE)
 
+  # Subtle top tag in Urdu
+  filters.append(
+      f"drawtext=fontfile='{font_arg}':text='{escape_drawtext('مدینہ کوئز • اسلامی معلومات')}':"
+      f"fontcolor=#F5DF98:fontsize=34:x=(w-text_w)/2:y=136-text_h/2"
+  )
+
   q_lines = [ln.strip() for ln in item["question"].split("\n") if ln.strip()]
   if len(q_lines) == 1:
-    q_positions = [(q_lines[0], 385)]
+    q_positions = [(q_lines[0], 390)]
   else:
-    q_positions = [(q_lines[0], 335), (q_lines[1], 435)]
+    q_positions = [(q_lines[0], 338), (q_lines[1], 442)]
 
   for q_line, y_pos in q_positions:
     filters.append(
         f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(q_line)}':"
-        f"fontcolor=#0A0C10:fontsize=72:x=(w-text_w)/2:y={y_pos}-text_h/2"
+        f"fontcolor=#132420:fontsize=68:x=(w-text_w)/2:y={y_pos}-text_h/2"
     )
 
-  start_y = 690
-  row_h = 200
+  start_y = 678
+  row_h = 192
   gap = 22
   for idx, (_, _, label) in enumerate(item["options"][:3]):
     y_center = start_y + idx * (row_h + gap) + row_h // 2
     filters.append(
         f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(label.strip())}':"
-        f"fontcolor=#0A0C10:fontsize=58:x=865-text_w:y={y_center}-text_h/2"
+        f"fontcolor=#132420:fontsize=56:x=986-text_w:y={y_center}-text_h/2"
     )
 
   if show_answer and item.get("answer_label"):
     filters.append(
         f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(item['answer_label'].strip())}':"
-        f"fontcolor=#FFFFFF:fontsize=46:x=(w-text_w)/2:y=1392-text_h/2"
+        f"fontcolor=#FFFDF5:fontsize=46:x=(w-text_w)/2:y=1376-text_h/2"
     )
 
   vf_expr = ",".join(filters)
@@ -760,7 +814,7 @@ def render_slot_clip_with_ffmpeg(
       "-preset",
       "fast",
       "-crf",
-      "22",
+      "21",
       out_mp4,
   ])
 
