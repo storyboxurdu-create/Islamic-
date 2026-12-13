@@ -39,12 +39,23 @@ jobs:
           name: islamic-short-video
           path: final_islamic_short.mp4
 
-      - name: Upload to YouTube
+      - name: Send video to Telegram
         env:
-          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
-          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
-          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-        run: python upload_islamic_youtube.py
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -s -S -f -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo" \
+            -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "video=@final_islamic_short.mp4" \
+            -F "caption=New Islamic Short ready for review"
+
+      # Temporarily paused during YouTube channel cooling-off period:
+      # - name: Upload to YouTube
+      #   env:
+      #     YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      #     YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      #     YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      #   run: python upload_islamic_youtube.py
 
       - name: Commit updated islamic_history.json
         run: |
