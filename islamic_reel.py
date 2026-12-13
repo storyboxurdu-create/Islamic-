@@ -538,46 +538,4 @@ def make_madinah_background() -> Image.Image:
     gdraw.ellipse([120, 120, 960, 620], fill=(212, 175, 55, 42))
     gdraw.ellipse([60, 760, 1020, 1620], fill=(28, 128, 96, 55))
     glow = glow.filter(ImageFilter.GaussianBlur(95))
-    composed = Image.alpha_composite(base.convert("RGBA"), glow)
-
-    arch = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    adraw = ImageDraw.Draw(arch)
-    for offset_x, arch_w, arch_top, alpha in [
-        (220, 640, 1460, 26),
-        (50, 320, 1560, 20),
-        (710, 320, 1560, 20),
-    ]:
-        adraw.pieslice(
-            [offset_x, arch_top, offset_x + arch_w, arch_top + arch_w],
-            180,
-            360,
-            fill=(235, 205, 110, alpha),
-        )
-        adraw.rectangle(
-            [offset_x, arch_top + arch_w // 2, offset_x + arch_w, H],
-            fill=(235, 205, 110, alpha),
-        )
-    arch = arch.filter(ImageFilter.GaussianBlur(12))
-    return Image.alpha_composite(composed, arch).convert("RGB")
-
-
-def draw_soft_card(
-    canvas_rgba: Image.Image,
-    box: list[int],
-    radius: int,
-    fill: tuple[int, int, int, int],
-    outline: tuple[int, int, int, int],
-    shadow_color: tuple[int, int, int, int] = (4, 16, 14, 115),
-    width: int = 3,
-):
-    shadow = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle(
-        [box[0], box[1] + 10, box[2], box[3] + 14],
-        radius=radius,
-        fill=shadow_color,
-    )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(16))
-    canvas_rgba.alpha_composite(shadow)
-
-    layer = Image.new("RGBA", canvas_rgba.size, (0, 0, 0
+    composed = Image.alpha_composite(base
