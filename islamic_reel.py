@@ -2,6 +2,7 @@ import asyncio
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 from urllib.parse import quote
@@ -96,7 +97,8 @@ def escape_drawtext(s: str) -> str:
       .replace(":", "\\:")
       .replace("'", "\\'")
       .replace("%", "\\%")
-      .replace("[", "\\[") .replace("]", "\\]")
+      .replace("[", "\\[")
+      .replace("]", "\\]")
   )
 
 
@@ -211,7 +213,7 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 12) -> bool:
   }
   r = requests.get(url, headers=headers, timeout=timeout)
   r.raise_for_status()
-  if len(r.content) < 1500:
+  if len(r.content) < 2000:
     return False
   with open(out_path, "wb") as f:
     f.write(r.content)
@@ -224,278 +226,243 @@ def build_clean_sticker_thumb(
     query: str, urdu_label: str, out_path: str, w: int = 260, h: int = 190
 ) -> str:
   low = f"{query} {urdu_label}".lower()
-  img = Image.new("RGB", (w, h), (248, 250, 249))
+  img = Image.new("RGB", (w, h), (245, 249, 247))
   draw = ImageDraw.Draw(img)
 
-  cx, cy = w // 2, h // 2 + 8
+  cx, cy = w // 2, h // 2 + 6
 
   if any(k in low for k in ["money", "cash", "coin", "دولت", "پیسہ", "مال"]):
     for bx_off, by_off, col in [
-        (-20, -58, (76, 162, 92)),
-        (6, -64, (98, 184, 114)),
-        (-6, -50, (122, 204, 136)),
+        (-18, -54, (72, 156, 90)),
+        (6, -60, (92, 178, 108)),
+        (-6, -46, (116, 198, 130)),
     ]:
       draw.rounded_rectangle(
-          [cx + bx_off, cy + by_off, cx + bx_off + 36, cy + by_off + 24],
+          [cx + bx_off, cy + by_off, cx + bx_off + 34, cy + by_off + 22],
           radius=4,
           fill=col,
-          outline=(26, 74, 38),
+          outline=(34, 82, 46),
           width=2,
       )
     draw.ellipse(
-        [cx - 46, cy - 22, cx + 46, cy + 56],
-        fill=(188, 134, 72),
-        outline=(86, 52, 20),
-        width=3,
-    )
-    draw.ellipse(
-        [cx - 32, cy - 12, cx + 22, cy + 44],
-        fill=(212, 160, 96),
-    )
-    draw.rounded_rectangle(
-        [cx - 22, cy - 28, cx + 22, cy - 14],
-        radius=6,
-        fill=(166, 36, 44),
-        outline=(86, 20, 24),
+        [cx - 44, cy - 20, cx + 44, cy + 54],
+        fill=(186, 136, 76),
+        outline=(92, 60, 28),
         width=2,
     )
-    f = get_latin_font(40)
-    draw.text((cx, cy + 18), "$", fill=(54, 34, 14), font=f, anchor="mm")
+    draw.ellipse(
+        [cx - 30, cy - 10, cx + 20, cy + 42],
+        fill=(212, 164, 102),
+    )
+    draw.rounded_rectangle(
+        [cx - 20, cy - 26, cx + 20, cy - 12],
+        radius=6,
+        fill=(162, 44, 52),
+        outline=(92, 26, 32),
+        width=2,
+    )
+    f = get_latin_font(36)
+    draw.text((cx, cy + 18), "$", fill=(56, 38, 18), font=f, anchor="mm")
 
   elif any(k in low for k in ["family", "parent", "love", "رشتے", "ماں", "باپ", "ملاقات"]):
-    draw.ellipse([cx - 88, cy + 48, cx + 88, cy + 62], fill=(224, 228, 234))
+    draw.ellipse([cx - 84, cy + 46, cx + 84, cy + 58], fill=(220, 226, 232))
     members = [
-        (-70, -18, 12, 26, (66, 134, 224), (42, 62, 110)),
-        (-42, -32, 14, 34, (228, 92, 128), (58, 72, 128)),
-        (-14, -12, 10, 20, (245, 174, 46), (52, 88, 152)),
-        (14, -32, 14, 34, (54, 168, 116), (48, 66, 114)),
-        (42, -20, 12, 26, (156, 98, 222), (62, 68, 124)),
-        (68, -14, 11, 22, (236, 126, 52), (56, 78, 136)),
+        (-66, -16, 11, 24, (64, 132, 214), (48, 66, 112)),
+        (-38, -30, 13, 32, (220, 96, 126), (62, 74, 124)),
+        (-12, -10, 9, 18, (238, 172, 54), (54, 86, 144)),
+        (14, -30, 13, 32, (52, 160, 112), (50, 68, 112)),
+        (40, -18, 11, 24, (150, 100, 212), (62, 70, 120)),
+        (64, -12, 10, 20, (228, 124, 56), (56, 76, 130)),
     ]
     for mx, my, rad, bh, shirt_col, pant_col in members:
       draw.ellipse(
           [cx + mx - rad, cy + my - rad, cx + mx + rad, cy + my + rad],
-          fill=(242, 194, 156),
-          outline=(42, 34, 28),
+          fill=(238, 192, 156),
+          outline=(56, 46, 38),
           width=2,
       )
       draw.pieslice(
           [cx + mx - rad, cy + my - rad - 2, cx + mx + rad, cy + my + 2],
           180,
           360,
-          fill=(52, 36, 28),
+          fill=(58, 44, 34),
       )
       s_top = cy + my + rad + 1
       draw.rounded_rectangle(
           [cx + mx - rad - 2, s_top, cx + mx + rad + 2, s_top + bh],
-          radius=7,
+          radius=6,
           fill=shirt_col,
-          outline=(34, 38, 46),
+          outline=(44, 48, 56),
           width=2,
       )
       p_top = s_top + bh - 2
       draw.rectangle(
-          [cx + mx - rad + 1, p_top, cx + mx - 1, p_top + 13], fill=pant_col
+          [cx + mx - rad + 1, p_top, cx + mx - 1, p_top + 12], fill=pant_col
       )
       draw.rectangle(
-          [cx + mx + 1, p_top, cx + mx + rad - 1, p_top + 13], fill=pant_col
+          [cx + mx + 1, p_top, cx + mx + rad - 1, p_top + 12], fill=pant_col
       )
 
   elif any(k in low for k in ["mistake", "error", "غلطیاں", "گناہ", "غلط"]):
-    draw.ellipse([cx - 58, cy + 46, cx + 58, cy + 60], fill=(224, 228, 234))
+    draw.ellipse([cx - 54, cy + 44, cx + 54, cy + 56], fill=(220, 226, 232))
     draw.ellipse(
-        [cx - 16, cy - 52, cx + 16, cy - 20],
-        fill=(226, 230, 238),
-        outline=(68, 74, 86),
+        [cx - 15, cy - 48, cx + 15, cy - 18],
+        fill=(224, 228, 236),
+        outline=(78, 84, 96),
         width=2,
     )
     draw.rounded_rectangle(
-        [cx - 20, cy - 18, cx + 20, cy + 22],
-        radius=10,
-        fill=(226, 230, 238),
-        outline=(68, 74, 86),
+        [cx - 19, cy - 16, cx + 19, cy + 20],
+        radius=9,
+        fill=(224, 228, 236),
+        outline=(78, 84, 96),
         width=2,
     )
     draw.rounded_rectangle(
-        [cx - 15, cy + 20, cx - 3, cy + 52],
+        [cx - 14, cy + 18, cx - 3, cy + 48],
         radius=5,
         fill=(198, 204, 214),
-        outline=(68, 74, 86),
+        outline=(78, 84, 96),
         width=2,
     )
     draw.rounded_rectangle(
-        [cx + 3, cy + 20, cx + 15, cy + 52],
+        [cx + 3, cy + 18, cx + 14, cy + 48],
         radius=5,
         fill=(198, 204, 214),
-        outline=(68, 74, 86),
+        outline=(78, 84, 96),
         width=2,
-    )
-    draw.line(
-        [(cx - 18, cy - 8), (cx - 42, cy - 24)],
-        fill=(176, 182, 192),
-        width=6,
-    )
-    draw.line(
-        [(cx + 18, cy - 8), (cx + 42, cy - 24)],
-        fill=(176, 182, 192),
-        width=6,
     )
     draw.ellipse(
-        [cx - 70, cy - 56, cx - 32, cy - 18],
-        fill=(38, 186, 82),
-        outline=(16, 96, 40),
+        [cx - 66, cy - 52, cx - 30, cy - 16],
+        fill=(42, 176, 84),
+        outline=(24, 96, 46),
         width=2,
     )
     draw.line(
-        [(cx - 60, cy - 36), (cx - 53, cy - 28), (cx - 41, cy - 45)],
+        [(cx - 56, cy - 33), (cx - 50, cy - 26), (cx - 39, cy - 42)],
         fill=(255, 255, 255),
         width=4,
     )
     draw.ellipse(
-        [cx + 32, cy - 56, cx + 70, cy - 18],
-        fill=(228, 46, 58),
-        outline=(126, 16, 26),
+        [cx + 30, cy - 52, cx + 66, cy - 16],
+        fill=(218, 56, 66),
+        outline=(118, 24, 32),
         width=2,
     )
     draw.line(
-        [(cx + 42, cy - 46), (cx + 60, cy - 28)],
+        [(cx + 39, cy - 42), (cx + 57, cy - 25)],
         fill=(255, 255, 255),
         width=4,
     )
     draw.line(
-        [(cx + 60, cy - 46), (cx + 42, cy - 28)],
+        [(cx + 57, cy - 42), (cx + 39, cy - 25)],
         fill=(255, 255, 255),
         width=4,
     )
 
   elif any(k in low for k in ["forgive", "dua", "pray", "sorry", "معافی", "دعا", "توبہ"]):
-    draw.rounded_rectangle(
-        [cx - 34, cy - 28, cx - 10, cy + 44],
-        radius=10,
-        fill=(248, 214, 82),
-        outline=(55, 45, 20),
-        width=3,
-    )
-    draw.rounded_rectangle(
-        [cx + 10, cy - 28, cx + 34, cy + 44],
-        radius=10,
-        fill=(248, 214, 82),
-        outline=(55, 45, 20),
-        width=3,
-    )
-    draw.rounded_rectangle(
-        [cx - 44, cy + 12, cx - 18, cy + 48],
-        radius=10,
-        fill=(248, 214, 82),
-        outline=(55, 45, 20),
-        width=3,
-    )
-    draw.rounded_rectangle(
-        [cx + 18, cy + 12, cx + 44, cy + 48],
-        radius=10,
-        fill=(248, 214, 82),
-        outline=(55, 45, 20),
-        width=3,
-    )
+    for hx1, hy1, hx2, hy2 in [
+        (cx - 32, cy - 26, cx - 10, cy + 42),
+        (cx + 10, cy - 26, cx + 32, cy + 42),
+        (cx - 42, cy + 12, cx - 18, cy + 46),
+        (cx + 18, cy + 12, cx + 42, cy + 46),
+    ]:
+      draw.rounded_rectangle(
+          [hx1, hy1, hx2, hy2],
+          radius=9,
+          fill=(242, 206, 82),
+          outline=(68, 56, 28),
+          width=2,
+      )
 
   elif any(k in low for k in ["mosque", "masjid", "quran", "prayer", "مسجد", "نماز"]):
     draw.pieslice(
-        [cx - 48, cy - 38, cx + 48, cy + 38],
+        [cx - 46, cy - 36, cx + 46, cy + 36],
         180,
         360,
-        fill=(20, 132, 92),
-        outline=(14, 82, 56),
+        fill=(22, 128, 90),
+        outline=(16, 82, 58),
         width=2,
     )
     draw.rectangle(
-        [cx - 48, cy - 2, cx + 48, cy + 36],
-        fill=(246, 242, 230),
+        [cx - 46, cy - 2, cx + 46, cy + 34],
+        fill=(246, 242, 232),
         outline=(140, 145, 140),
         width=2,
     )
     draw.polygon(
         [
-            (cx - 24, cy + 44),
-            (cx + 24, cy + 44),
-            (cx + 12, cy + 20),
-            (cx - 12, cy + 20),
+            (cx - 22, cy + 42),
+            (cx + 22, cy + 42),
+            (cx + 11, cy + 20),
+            (cx - 11, cy + 20),
         ],
-        fill=(158, 104, 46),
+        fill=(154, 104, 48),
     )
     draw.polygon(
         [
-            (cx - 34, cy + 12),
+            (cx - 32, cy + 12),
             (cx, cy + 22),
-            (cx, cy + 36),
-            (cx - 34, cy + 26),
+            (cx, cy + 34),
+            (cx - 32, cy + 24),
         ],
-        fill=(255, 252, 240),
-        outline=(110, 110, 110),
+        fill=(255, 252, 242),
+        outline=(120, 120, 120),
     )
     draw.polygon(
         [
-            (cx + 34, cy + 12),
+            (cx + 32, cy + 12),
             (cx, cy + 22),
-            (cx, cy + 36),
-            (cx + 34, cy + 26),
+            (cx, cy + 34),
+            (cx + 32, cy + 24),
         ],
-        fill=(255, 252, 240),
-        outline=(110, 110, 110),
+        fill=(255, 252, 242),
+        outline=(120, 120, 120),
     )
 
   elif any(k in low for k in ["sleep", "bed", "night", "سوتا", "نیند"]):
-    draw.rectangle(
-        [cx - 56, cy + 26, cx + 56, cy + 44], fill=(122, 76, 38)
-    )
-    draw.rectangle(
-        [cx - 56, cy - 16, cx - 44, cy + 44], fill=(122, 76, 38)
-    )
+    draw.rectangle([cx - 52, cy + 24, cx + 52, cy + 40], fill=(122, 78, 42))
+    draw.rectangle([cx - 52, cy - 14, cx - 40, cy + 40], fill=(122, 78, 42))
     draw.rounded_rectangle(
-        [cx - 42, cy - 6, cx - 12, cy + 10],
+        [cx - 38, cy - 4, cx - 12, cy + 10],
         radius=4,
         fill=(248, 250, 255),
         outline=(160, 175, 195),
         width=2,
     )
     draw.rounded_rectangle(
-        [cx - 44, cy + 6, cx + 54, cy + 28],
+        [cx - 40, cy + 6, cx + 50, cy + 26],
         radius=6,
-        fill=(46, 114, 212),
+        fill=(48, 116, 206),
     )
-    draw.ellipse(
-        [cx + 18, cy - 56, cx + 52, cy - 22], fill=(242, 194, 58)
-    )
-    draw.ellipse(
-        [cx + 28, cy - 60, cx + 58, cy - 30], fill=(248, 250, 249)
-    )
+    draw.ellipse([cx + 18, cy - 52, cx + 50, cy - 20], fill=(238, 190, 62))
+    draw.ellipse([cx + 28, cy - 56, cx + 56, cy - 28], fill=(245, 249, 247))
 
   elif any(k in low for k in ["football", "ball", "sport", "play", "کھیلتا", "کھیل"]):
-    r = 44
+    r = 40
     draw.ellipse(
         [cx - r, cy - r, cx + r, cy + r],
         fill=(252, 252, 252),
-        outline=(45, 52, 62),
-        width=3,
+        outline=(52, 58, 68),
+        width=2,
     )
-    draw.regular_polygon((cx, cy, 15), 5, fill=(38, 44, 52))
+    draw.regular_polygon((cx, cy, 14), 5, fill=(44, 50, 58))
     for ang_deg in range(0, 360, 72):
       rad = math.radians(ang_deg)
-      x1 = cx + 15 * math.cos(rad)
-      y1 = cy + 15 * math.sin(rad)
+      x1 = cx + 14 * math.cos(rad)
+      y1 = cy + 14 * math.sin(rad)
       x2 = cx + (r - 2) * math.cos(rad)
       y2 = cy + (r - 2) * math.sin(rad)
-      draw.line([(x1, y1), (x2, y2)], fill=(38, 44, 52), width=2)
+      draw.line([(x1, y1), (x2, y2)], fill=(44, 50, 58), width=2)
 
   else:
     draw.ellipse(
-        [cx - 42, cy - 42, cx + 42, cy + 42],
-        fill=(238, 246, 242),
-        outline=(24, 108, 76),
-        width=3,
+        [cx - 38, cy - 38, cx + 38, cy + 38],
+        fill=(236, 246, 241),
+        outline=(26, 112, 80),
+        width=2,
     )
-    draw.ellipse(
-        [cx - 12, cy - 12, cx + 12, cy + 12], fill=(24, 108, 76)
-    )
+    draw.ellipse([cx - 10, cy - 10, cx + 10, cy + 10], fill=(26, 112, 80))
 
   img.save(out_path)
   return out_path
@@ -503,14 +470,15 @@ def build_clean_sticker_thumb(
 
 def fetch_option_photo(query: str, urdu_label: str, out_path: str) -> str:
   api_key = os.environ.get("PIXABAY_API_KEY", "").strip()
-  words = [w for w in (query or "").split() if w.isalpha()]
-  short_q = " ".join(words[:2]) if words else " ".join((query or "").split()[:2])
+  cleaned_q = re.sub(r"[^A-Za-z\s]+", " ", query or "").strip()
+  words = [w for w in cleaned_q.split() if len(w) >= 2]
+  short_q = " ".join(words[:2])
 
   if api_key and short_q:
     try:
       url = (
           f"[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=){api_key}"
-          f"&q={quote(short_q)}&image_type=photo&safesearch=true&per_page=5"
+          f"&q={quote(short_q)}&image_type=photo&safesearch=true&per_page=6"
       )
       r = requests.get(url, timeout=10)
       r.raise_for_status()
@@ -542,7 +510,6 @@ def fit_rounded_photo(path: str, w: int, h: int, radius: int = 20) -> Image.Imag
 
 
 def make_madinah_background() -> Image.Image:
-  # Deep emerald-to-midnight background with warm Madinah gold/emerald glow
   base = Image.new("RGB", (W, H), (10, 42, 36))
   draw = ImageDraw.Draw(base)
   for y in range(H):
@@ -552,7 +519,6 @@ def make_madinah_background() -> Image.Image:
     b = int(38 + 26 * t)
     draw.line([(0, y), (W, y)], fill=(r, g, b))
 
-  # Soft warm gold light & emerald aura
   glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
   gdraw = ImageDraw.Draw(glow)
   gdraw.ellipse([120, 120, 960, 620], fill=(212, 175, 55, 42))
@@ -560,7 +526,6 @@ def make_madinah_background() -> Image.Image:
   glow = glow.filter(ImageFilter.GaussianBlur(95))
   composed = Image.alpha_composite(base.convert("RGBA"), glow)
 
-  # Subtle geometric Islamic arch silhouette at bottom
   arch = Image.new("RGBA", (W, H), (0, 0, 0, 0))
   adraw = ImageDraw.Draw(arch)
   for offset_x, arch_w, arch_top, alpha in [
@@ -617,21 +582,19 @@ def render_base_card_png(
     show_answer: bool = False,
 ) -> str:
   bg = make_madinah_background().convert("RGBA")
-  badge_font = get_latin_font(36)
+  badge_font = get_latin_font(34)
   timer_font = get_latin_font(54)
 
-  # Top gold accent pill above question card
   draw_soft_card(
       bg,
-      [310, 108, 770, 164],
-      radius=28,
-      fill=(22, 64, 54, 235),
+      [270, 106, 810, 164],
+      radius=29,
+      fill=(20, 62, 52, 238),
       outline=(218, 178, 76, 220),
       shadow_color=(4, 16, 14, 90),
       width=2,
   )
 
-  # Main Question Card (soft warm ivory with subtle gold border)
   draw_soft_card(
       bg,
       [58, 192, 1022, 588],
@@ -642,7 +605,6 @@ def render_base_card_png(
       width=3,
   )
 
-  # Countdown progress bar
   if timer_num is not None and not show_answer:
     bx1, by1, bx2, by2 = 84, 616, 996, 650
     draw_soft_card(
@@ -663,7 +625,6 @@ def render_base_card_png(
         fill=(226, 182, 72, 255),
     )
 
-  # 3 Option Rows
   start_y = 678
   row_h = 192
   gap = 22
@@ -693,19 +654,20 @@ def render_base_card_png(
         width=b_w,
     )
 
-    # Rounded thumbnail on left + clean letter badge
-    thumb_w, thumb_h = 200, row_h - 32
+    thumb_w, thumb_h = 204, row_h - 32
     thumb_x, thumb_y = 78, y1 + 16
-    rounded_photo = fit_rounded_photo(thumb_paths[idx], thumb_w, thumb_h, radius=20)
+    rounded_photo = fit_rounded_photo(
+        thumb_paths[idx], thumb_w, thumb_h, radius=20
+    )
     bg.alpha_composite(rounded_photo, (thumb_x, thumb_y))
 
     b_letter = ["A", "B", "C"][idx]
     badge_x1, badge_y1 = thumb_x + 10, thumb_y + 10
-    badge_x2, badge_y2 = badge_x1 + 48, badge_y1 + 44
+    badge_x2, badge_y2 = badge_x1 + 46, badge_y1 + 42
     row_draw = ImageDraw.Draw(bg)
     row_draw.rounded_rectangle(
         [badge_x1, badge_y1, badge_x2, badge_y2],
-        radius=12,
+        radius=11,
         fill=(22, 122, 74, 255) if is_win else (18, 54, 46, 245),
         outline=(226, 182, 72, 220),
         width=2,
@@ -718,7 +680,6 @@ def render_base_card_png(
         anchor="mm",
     )
 
-  # Timer number or Answer banner
   if timer_num is not None and not show_answer:
     draw_soft_card(
         bg,
@@ -763,10 +724,9 @@ def render_slot_clip_with_ffmpeg(
   filters = [f"scale={W}:{H},fps=30,format=yuv420p"]
   font_arg = escape_drawtext(URDU_FONT_FILE)
 
-  # Subtle top tag in Urdu
   filters.append(
-      f"drawtext=fontfile='{font_arg}':text='{escape_drawtext('مدینہ کوئز • اسلامی معلومات')}':"
-      f"fontcolor=#F5DF98:fontsize=34:x=(w-text_w)/2:y=136-text_h/2"
+      f"drawtext=fontfile='{font_arg}':text='{escape_drawtext('مدینہ کوئز | اسلامی معلومات')}':"
+      f"fontcolor=#F5DF98:fontsize=32:x=(w-text_w)/2:y=135-text_h/2"
   )
 
   q_lines = [ln.strip() for ln in item["question"].split("\n") if ln.strip()]
@@ -778,290 +738,3 @@ def render_slot_clip_with_ffmpeg(
   for q_line, y_pos in q_positions:
     filters.append(
         f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(q_line)}':"
-        f"fontcolor=#132420:fontsize=68:x=(w-text_w)/2:y={y_pos}-text_h/2"
-    )
-
-  start_y = 678
-  row_h = 192
-  gap = 22
-  for idx, (_, _, label) in enumerate(item["options"][:3]):
-    y_center = start_y + idx * (row_h + gap) + row_h // 2
-    filters.append(
-        f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(label.strip())}':"
-        f"fontcolor=#132420:fontsize=56:x=986-text_w:y={y_center}-text_h/2"
-    )
-
-  if show_answer and item.get("answer_label"):
-    filters.append(
-        f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(item['answer_label'].strip())}':"
-        f"fontcolor=#FFFDF5:fontsize=46:x=(w-text_w)/2:y=1376-text_h/2"
-    )
-
-  vf_expr = ",".join(filters)
-  run_cmd([
-      "ffmpeg",
-      "-y",
-      "-loop",
-      "1",
-      "-i",
-      base_png,
-      "-t",
-      f"{dur:.3f}",
-      "-vf",
-      vf_expr,
-      "-c:v",
-      "libx264",
-      "-preset",
-      "fast",
-      "-crf",
-      "21",
-      out_mp4,
-  ])
-
-
-async def _tts_save(text: str, out_mp3: str, rate: str = "+0%", pitch: str = "-2Hz"):
-  for voice in ["ur-PK-AsadNeural", "ur-PK-UzmaNeural"]:
-    try:
-      comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
-      await asyncio.wait_for(comm.save(out_mp3), timeout=20)
-      if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 400:
-        return
-    except Exception as e:
-      print("TTS retry:", voice, e)
-
-
-def _mp3_to_mono_samples(
-    mp3_path: str, sr: int, work_dir: str, tag: str
-) -> list[float]:
-  if not (
-      HAS_TTS and os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 400
-  ):
-    return []
-  wav_tmp = os.path.join(work_dir, f"{tag}_tmp.wav")
-  try:
-    run_cmd([
-        "ffmpeg",
-        "-y",
-        "-i",
-        mp3_path,
-        "-ar",
-        str(sr),
-        "-ac",
-        "1",
-        "-f",
-        "wav",
-        wav_tmp,
-    ])
-    with wave.open(wav_tmp, "rb") as wf:
-      n = wf.getnframes()
-      raw = struct.unpack(f"<{n}h", wf.readframes(n))
-      return [(x / 32768.0) * 0.96 for x in raw]
-  except Exception as e:
-    print("WAV decode error:", tag, e)
-    return []
-
-
-def build_dynamic_question_track(
-    item: dict, out_wav: str, work_dir: str
-) -> tuple[str, float, float, float]:
-  sr = 44100
-  base_name = os.path.basename(out_wav)
-
-  q_speech = item.get("question_speech", "")
-  a_speech = item.get("answer_speech", item.get("answer_label", ""))
-
-  q_samples: list[float] = []
-  if HAS_TTS and q_speech.strip():
-    q_mp3 = os.path.join(work_dir, f"{base_name}_q.mp3")
-    asyncio.run(_tts_save(q_speech, q_mp3, rate="+0%", pitch="-2Hz"))
-    q_samples = _mp3_to_mono_samples(q_mp3, sr, work_dir, f"{base_name}_q")
-
-  intro_dur = max(3.0, len(q_samples) / sr + 0.25)
-
-  a_samples: list[float] = []
-  if HAS_TTS and a_speech.strip():
-    a_mp3 = os.path.join(work_dir, f"{base_name}_a.mp3")
-    asyncio.run(_tts_save(a_speech, a_mp3, rate="+0%", pitch="-2Hz"))
-    a_samples = _mp3_to_mono_samples(a_mp3, sr, work_dir, f"{base_name}_a")
-
-  buzz_dur = 0.8
-  ans_dur = max(2.2, buzz_dur + len(a_samples) / sr + 0.35)
-  timer_dur = 5.0
-  total_dur = intro_dur + timer_dur + ans_dur
-
-  total_n = int(total_dur * sr)
-  samples = [0.0] * total_n
-
-  for i, val in enumerate(q_samples):
-    if i < total_n:
-      samples[i] += val
-
-  timer_start = intro_dur
-  for sec_i in range(5):
-    t_s = timer_start + sec_i * 1.0
-    s_i = int(t_s * sr)
-    tick_len = int(0.06 * sr)
-    for k in range(tick_len):
-      pos = s_i + k
-      if pos < total_n:
-        t_rel = k / sr
-        env = math.exp(-k / (0.016 * sr))
-        snap = 0.34 * env * math.sin(2 * math.pi * 1650 * t_rel)
-        body = 0.16 * env * math.sin(2 * math.pi * 680 * t_rel)
-        samples[pos] += snap + body
-
-  ans_start = intro_dur + timer_dur
-  b_start_i = int(ans_start * sr)
-  b_len = int(buzz_dur * sr)
-  for k in range(b_len):
-    pos = b_start_i + k
-    if pos < total_n:
-      t_rel = k / sr
-      fade_in = min(1.0, k / (0.015 * sr))
-      fade_out = min(1.0, (b_len - k) / (0.06 * sr))
-      tone = 0.28 * math.sin(2 * math.pi * 660 * t_rel) + 0.11 * math.sin(
-          2 * math.pi * 1320 * t_rel
-      )
-      samples[pos] += tone * fade_in * fade_out
-
-  speech_a_start_i = int((ans_start + buzz_dur + 0.1) * sr)
-  for i, val in enumerate(a_samples):
-    pos = speech_a_start_i + i
-    if pos < total_n:
-      samples[pos] += val
-
-  with wave.open(out_wav, "wb") as out_wf:
-    out_wf.setnchannels(2)
-    out_wf.setsampwidth(2)
-    out_wf.setframerate(sr)
-    packed = bytearray()
-    for s in samples:
-      clamped = max(-0.98, min(0.98, s))
-      iv = int(clamped * 32767)
-      rec = struct.pack("<hh", iv, iv)
-      packed.extend(rec)
-    out_wf.writeframes(packed)
-
-  return out_wav, intro_dur, timer_dur, ans_dur
-
-
-def main():
-  work_dir = os.path.abspath("quiz_build")
-  os.makedirs(work_dir, exist_ok=True)
-  print("Starting islamic_reel.py ->", FINAL_MP4)
-  print("Using Urdu font:", URDU_FONT_FILE)
-
-  quiz_items = generate_gemini_quiz()
-  print("Loaded quiz items:", len(quiz_items))
-
-  video_parts = []
-  audio_parts = []
-  total_video_sec = 0.0
-
-  for q_idx, item in enumerate(quiz_items[:2]):
-    print(f"Building Q{q_idx+1}...")
-    thumb_paths = []
-    for o_idx, (_, photo_query, urdu_label) in enumerate(item["options"][:3]):
-      p_file = os.path.join(work_dir, f"q{q_idx+1}_opt{o_idx+1}.jpg")
-      thumb_paths.append(fetch_option_photo(photo_query, urdu_label, p_file))
-
-    wav_p = os.path.join(work_dir, f"q{q_idx+1}_full.wav")
-    _, intro_dur, timer_dur, ans_dur = build_dynamic_question_track(
-        item, wav_p, work_dir
-    )
-    audio_parts.append(wav_p)
-    total_video_sec += intro_dur + timer_dur + ans_dur
-
-    slots = [
-        ("q_intro", intro_dur, None, False),
-        ("t_5", 1.0, 5, False),
-        ("t_4", 1.0, 4, False),
-        ("t_3", 1.0, 3, False),
-        ("t_2", 1.0, 2, False),
-        ("t_1", 1.0, 1, False),
-        ("t_ans", ans_dur, None, True),
-    ]
-
-    for tag, dur, t_num, is_ans in slots:
-      base_png = os.path.join(work_dir, f"q{q_idx+1}_{tag}_base.png")
-      mp4_p = os.path.join(work_dir, f"q{q_idx+1}_{tag}.mp4")
-      render_base_card_png(
-          item, thumb_paths, base_png, timer_num=t_num, show_answer=is_ans
-      )
-      render_slot_clip_with_ffmpeg(
-          base_png, item, dur, mp4_p, show_answer=is_ans
-      )
-      video_parts.append(mp4_p)
-
-  v_list = os.path.join(work_dir, "v_list.txt")
-  with open(v_list, "w", encoding="utf-8") as f:
-    for vp in video_parts:
-      f.write(f"file '{vp}'\n")
-
-  a_list = os.path.join(work_dir, "a_list.txt")
-  with open(a_list, "w", encoding="utf-8") as f:
-    for ap in audio_parts:
-      f.write(f"file '{ap}'\n")
-
-  merged_v = os.path.join(work_dir, "merged_v.mp4")
-  merged_a = os.path.join(work_dir, "merged_a.wav")
-
-  run_cmd([
-      "ffmpeg",
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      v_list,
-      "-c",
-      "copy",
-      merged_v,
-  ])
-  run_cmd([
-      "ffmpeg",
-      "-y",
-      "-f",
-      "concat",
-      "-safe",
-      "0",
-      "-i",
-      a_list,
-      "-c",
-      "copy",
-      merged_a,
-  ])
-
-  final_dur = min(59.0, total_video_sec)
-  run_cmd([
-      "ffmpeg",
-      "-y",
-      "-i",
-      merged_v,
-      "-i",
-      merged_a,
-      "-t",
-      f"{final_dur:.2f}",
-      "-map",
-      "0:v",
-      "-map",
-      "1:a",
-      "-c:v",
-      "copy",
-      "-c:a",
-      "aac",
-      "-b:a",
-      "128k",
-      FINAL_MP4,
-  ])
-
-  save_history([x["question"] for x in quiz_items[:2]])
-  print(
-      f"Successfully built {FINAL_MP4} ({final_dur:.1f}s,"
-      f" {os.path.getsize(FINAL_MP4)} bytes)"
-  )
-
-
-if __name__ == "__main__":
-  main()
