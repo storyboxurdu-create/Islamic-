@@ -738,3 +738,197 @@ def render_slot_clip_with_ffmpeg(
   for q_line, y_pos in q_positions:
     filters.append(
         f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(q_line)}':"
+        f"fontcolor=#132420:fontsize=68:x=(w-text_w)/2:y={y_pos}-text_h/2"
+    )
+
+  start_y = 678
+  row_h = 192
+  gap = 22
+  for idx, (_, _, label) in enumerate(item["options"][:3]):
+    y_center = start_y + idx * (row_h + gap) + row_h // 2
+    filters.append(
+        f"drawtext=fontfile='{font_arg}':text='{escape_drawtext(label.strip())}':"
+        f"fontcolor=#132420:fontsize=56:x=984-text_w:y={y_center}-text_h/2"
+    )
+
+  if show_answer and item.get("answer_label"):
+    ans_txt = escape_drawtext(item["answer_label"].strip())
+    filters.append(
+        f"drawtext=fontfile='{font_arg}':text='{ans_txt}':"
+        "fontcolor=#FFFDF5:fontsize=46:x=(w-text_w)/2:y=1376-text_h/2"
+    )
+
+  vf_expr = ",".join(filters)
+  run_cmd([
+      "ffmpeg",
+      "-y",
+      "-loop",
+      "1",
+      "-i",
+      base_png,
+      "-t",
+      f"{dur:.3f}",
+      "-vf",
+      vf_expr,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "fast",
+      "-crf",
+      "21",
+      out_mp4,
+  ])
+
+
+async def _tts_save(text: str, out_mp3: str, rate: str = "+0%", pitch: str = "-2Hz"):
+  for voice in ["ur-PK-AsadNeural", "ur-PK-UzmaNeural"]:
+    try:
+      comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
+      await asyncio.wait_for(comm.save(out_mp3), timeout=20)
+      if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 400:
+        return
+    except Exception as e:
+      print("TTS retry:", voice, e)
+
+
+def _mp3_to_mono_samples(
+    mp3_path: str, sr: int, work_dir: str, tag: str
+) -> list[float]:
+  if not (
+      HAS_TTS and os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 400
+  ):
+    return []
+  wav_tmp = os.path.join(work_dir, f"{tag}_tmp.wav")
+  try:
+    run_cmd([
+        "ffmpeg",
+        "-y",
+        "-i",
+        mp3_path,
+        "-ar",
+        str(sr),
+        "-ac",
+        "1",
+        "-f",
+        "wav",
+        wav_tmp,
+    ])
+    with wave.open(wav_tmp, "rb") as wf:
+      n = wf.getnframes()
+      raw = struct.unpack(f"<{n}h", wf.readframes(n))
+      return [(x / 32768.0) * 0.96 for x in raw]
+  except Exception as e:
+    print("WAV decode error:", tag, e)
+    return []
+
+
+def build_dynamic_question_track(
+    item: dict, out_wav: str, work_dir: str
+) -> tuple[str, float, float, float]:
+  sr = 44100
+  base_name = os.path.basename(out_wav)
+
+  q_speech = item.get("question_speech", "")
+  a_speech = item.get("answer_speech", item.get("answer_label", ""))
+
+  q_samples: list[float] = []
+  if HAS_TTS and q_speech.strip():
+    q_mp3 = os.path.join(work_dir, f"{base_name}_q.mp3")
+    asyncio.run(_tts_save(q_speech, q_mp3, rate="+0%", pitch="-2Hz"))
+    q_samples = _mp3_to_mono_samples(q_mp3, sr, work_dir, f"{base_name}_q")
+
+  intro_dur = max(3.0, len(q_samples) / sr + 0.25)
+
+  a_samples: list[float] = []
+  if HAS_TTS and a_speech.strip():
+    a_mp3 = os.path.join(work_dir, f"{base_name}_a.mp3")
+    asyncio.run(_tts_save(a_speech, a_mp3, rate="+0%", pitch="-2Hz"))
+    a_samples = _mp3_to_mono_samples(a_mp3, sr, work_dir, f"{base_name}_a")
+
+  buzz_dur = 0.8
+  ans_dur = max(2.2, buzz_dur + len(a_samples) / sr + 0.35)
+  timer_dur = 5.0
+  total_dur = intro_dur + timer_dur + ans_dur
+
+  total_n = int(total_dur * sr)
+  samples = [0.0] * total_n
+
+  for i, val in enumerate(q_samples):
+    if i < total_n:
+      samples[i] += val
+
+  timer_start = intro_dur
+  for sec_i in range(5):
+    t_s = timer_start + sec_i * 1.0
+    s_i = int(t_s * sr)
+    tick_len = int(0.06 * sr)
+    for k in range(tick_len):
+      pos = s_i + k
+      if pos < total_n:
+        t_rel = k / sr
+        env = math.exp(-k / (0.016 * sr))
+        snap = 0.34 * env * math.sin(2 * math.pi * 1650 * t_rel)
+        body = 0.16 * env * math.sin(2 * math.pi * 680 * t_rel)
+        samples[pos] += snap + body
+
+  ans_start = intro_dur + timer_dur
+  b_start_i = int(ans_start * sr)
+  b_len = int(buzz_dur * sr)
+  for k in range(b_len):
+    pos = b_start_i + k
+    if pos < total_n:
+      t_rel = k / sr
+      fade_in = min(1.0, k / (0.015 * sr))
+      fade_out = min(1.0, (b_len - k) / (0.06 * sr))
+      tone = 0.28 * math.sin(2 * math.pi * 660 * t_rel) + 0.11 * math.sin(
+          2 * math.pi * 1320 * t_rel
+      )
+      samples[pos] += tone * fade_in * fade_out
+
+  speech_a_start_i = int((ans_start + buzz_dur + 0.1) * sr)
+  for i, val in enumerate(a_samples):
+    pos = speech_a_start_i + i
+    if pos < total_n:
+      samples[pos] += val
+
+  with wave.open(out_wav, "wb") as out_wf:
+    out_wf.setnchannels(2)
+    out_wf.setsampwidth(2)
+    out_wf.setframerate(sr)
+    packed = bytearray()
+    for s in samples:
+      clamped = max(-0.98, min(0.98, s))
+      iv = int(clamped * 32767)
+      rec = struct.pack("<hh", iv, iv)
+      packed.extend(rec)
+    out_wf.writeframes(packed)
+
+  return out_wav, intro_dur, timer_dur, ans_dur
+
+
+def main():
+  work_dir = os.path.abspath("quiz_build")
+  os.makedirs(work_dir, exist_ok=True)
+  print("Starting islamic_reel.py ->", FINAL_MP4)
+  print("Using Urdu font:", URDU_FONT_FILE)
+
+  quiz_items = generate_gemini_quiz()
+  print("Loaded quiz items:", len(quiz_items))
+
+  video_parts = []
+  audio_parts = []
+  total_video_sec = 0.0
+
+  for q_idx, item in enumerate(quiz_items[:2]):
+    print(f"Building Q{q_idx+1}...")
+    thumb_paths = []
+    for o_idx, (_, photo_query, urdu_label) in enumerate(item["options"][:3]):
+      p_file = os.path.join(work_dir, f"q{q_idx+1}_opt{o_idx+1}.jpg")
+      thumb_paths.append(fetch_option_photo(photo_query, urdu_label, p_file))
+
+    wav_p = os.path.join(work_dir, f"q{q_idx+1}_full.wav")
+    _, intro_dur, timer_dur, ans_dur = build_dynamic_question_track(
+        item, wav_p, work_dir
+    )
+    audio_parts.append(wav_p)
+    total_video_
