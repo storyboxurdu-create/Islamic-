@@ -197,7 +197,7 @@ Return ONLY valid JSON list of 2 items:
     return FALLBACK_QUIZ
 
 
-def _download_valid_img(url: str, out_path: str, timeout: int = 12) -> bool:
+def _download_valid_img(url: str, out_path: str, timeout: int = 16) -> bool:
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -206,12 +206,14 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 12) -> bool:
     }
     r = requests.get(url, headers=headers, timeout=timeout)
     r.raise_for_status()
-    if len(r.content) < 2000:
+    if len(r.content) < 2500:
         return False
     with open(out_path, "wb") as f:
         f.write(r.content)
     with Image.open(out_path) as im:
         im.verify()
+    with Image.open(out_path) as im:
+        im.convert("RGB").save(out_path, "JPEG", quality=90)
     return True
 
 
@@ -464,6 +466,23 @@ def fetch_option_photo(query: str, urdu_label: str, out_path: str) -> str:
         except Exception as e:
             print("Pixabay skip:", short_q, e)
 
+    ai_subject = short_q if short_q else urdu_label.strip()
+    if ai_subject:
+        try:
+            prompt = (
+                f"Clean modern 3D sticker illustration of {ai_subject}, "
+                "soft studio lighting, centered object, light mint cream background, "
+                "no text, no watermark"
+            )
+            ai_url = (
+                f"[https://image.pollinations.ai/prompt/](https://image.pollinations.ai/prompt/){quote(prompt)}"
+                "?width=256&height=256&nologo=true"
+            )
+            if _download_valid_img(ai_url, out_path, timeout=18):
+                return out_path
+        except Exception as e:
+            print("AI thumb skip:", ai_subject, e)
+
     return build_clean_sticker_thumb(query, urdu_label, out_path)
 
 
@@ -561,7 +580,7 @@ def render_base_card_png(
 
     draw_soft_card(
         bg,
-        [270, 106, 810, 164],
+        [330, 106, 750, 164],
         radius=29,
         fill=(20, 62, 52, 238),
         outline=(218, 178, 76, 220),
@@ -698,9 +717,9 @@ def render_slot_clip_with_ffmpeg(
     filters = [f"scale={W}:{H},fps=30,format=yuv420p"]
     font_arg = escape_drawtext(URDU_FONT_FILE)
 
-    tag_txt = escape_drawtext("مدینہ کوئز | اسلامی معلومات")
+    tag_txt = escape_drawtext("مدینہ کوئز")
     filters.append(
-        f"drawtext=fontfile='{font_arg}':text='{tag_txt}':fontcolor=#F5DF98:fontsize=32:x=(w-text_w)/2:y=135-text_h/2"
+        f"drawtext=fontfile='{font_arg}':text='{tag_txt}':fontcolor=#F5DF98:fontsize=34:x=(w-text_w)/2:y=135-text_h/2"
     )
 
     q_lines = [ln.strip() for ln in item["question"].split("\n") if ln.strip()]
