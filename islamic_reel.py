@@ -220,8 +220,8 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
         return False
     headers = {
         "User-Agent": (
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            "IslamicQuizBot/1.0 ([https://example.com](https://example.com); contact@example.com) "
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
         )
     }
     r = requests.get(clean_url, headers=headers, timeout=timeout, allow_redirects=True)
@@ -270,31 +270,30 @@ def _download_valid_video(url: str, out_path: str, timeout: int = 20) -> bool:
     return probe.returncode == 0 and "video" in probe.stdout
 
 
-def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
+def _fetch_wikimedia_real_photo(short_q: str, out_path: str) -> bool:
     headers = {
         "User-Agent": (
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+            "IslamicQuizBot/1.0 ([https://example.com](https://example.com); contact@example.com) "
+            "Mozilla/5.0"
         )
     }
     try:
-        slug = quote(short_q.replace(" ", "-"))
-        search_url = clean_ascii_url("[https://unsplash.com/s/photos/](https://unsplash.com/s/photos/)" + slug)
-        r = requests.get(search_url, headers=headers, timeout=12)
-        r.raise_for_status()
-        matches = re.findall(
-            r"https://images\.unsplash\.com/photo-[A-Za-z0-9\-]+(?:\?[^\"'\s<>]+)?",
-            r.text,
+        api_url = (
+            "[https://commons.wikimedia.org/w/api.php?action=query&format=json](https://commons.wikimedia.org/w/api.php?action=query&format=json)"
+            "&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo"
+            "&iiprop=url&iiurlwidth=480&gsrsearch=" + quote(short_q)
         )
-        for m in matches:
-            clean_u = clean_ascii_url(m.replace("&amp;", "&"))
-            if "auto=format" not in clean_u:
-                sep = "&" if "?" in clean_u else "?"
-                clean_u = f"{clean_u}{sep}auto=format&fit=crop&w=400&q=80"
-            if _download_valid_img(clean_u, out_path):
-                return True
+        r = requests.get(api_url, headers=headers, timeout=14)
+        r.raise_for_status()
+        pages = (r.json().get("query") or {}).get("pages") or {}
+        for _, pdata in pages.items():
+            infos = pdata.get("imageinfo") or []
+            for info in infos:
+                cand = info.get("thumburl") or info.get("url")
+                if cand and _download_valid_img(cand, out_path):
+                    return True
     except Exception as e:
-        print("Unsplash backup error:", short_q, repr(e))
+        print("  Wikimedia photo err:", short_q, repr(e))
     return False
 
 
@@ -324,6 +323,7 @@ def prepare_option_clip(
 
     raw_mp4 = os.path.join(work_dir, f"{tag}_raw.mp4")
     got_video = False
+    pixabay_400 = False
 
     if api_key:
         try:
@@ -350,6 +350,8 @@ def prepare_option_clip(
                     got_video = True
                     break
         except Exception as e:
+            if "400" in str(e):
+                pixabay_400 = True
             print("  Pixabay video err:", short_q, repr(e))
 
     if got_video:
@@ -379,7 +381,7 @@ def prepare_option_clip(
 
     photo_jpg = os.path.join(work_dir, f"{tag}_photo.jpg")
     got_photo = False
-    if api_key:
+    if api_key and not pixabay_400:
         try:
             q_enc = quote(short_q)
             p_url = clean_ascii_url(
@@ -402,7 +404,7 @@ def prepare_option_clip(
             print("  Pixabay photo err:", short_q, repr(e))
 
     if not got_photo:
-        got_photo = _fetch_unsplash_real_photo(short_q, photo_jpg)
+        got_photo = _fetch_wikimedia_real_photo(short_q, photo_jpg)
 
     if got_photo and os.path.exists(photo_jpg):
         im = Image.open(photo_jpg).convert("RGB")
