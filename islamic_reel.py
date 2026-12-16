@@ -157,54 +157,62 @@ Return ONLY valid JSON list of 2 items:
   }}
 ]
 """
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={api_key}"
-    try:
-        res = requests.post(
-            url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25
-        )
-        res.raise_for_status()
-        txt = res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-        if txt.startswith("```"):
-            txt = txt.strip("`")
-            if txt.startswith("json"):
-                txt = txt[4:]
-            txt = txt.strip()
-        data = json.loads(txt)
-        if isinstance(data, list) and len(data) >= 2:
-            out = []
-            for item in data[:2]:
-                opts = [
-                    (str(o[0]), str(o[1]), str(o[2]))
-                    for o in item.get("options", [])[:3]
-                ]
-                if len(opts) == 3 and item.get("question"):
-                    out.append({
-                        "question": str(item["question"]),
-                        "options": opts,
-                        "correct_index": int(item.get("correct_index", 0)) % 3,
-                        "answer_label": str(item.get("answer_label", "")),
-                        "question_speech": str(
-                            item.get("question_speech", item["question"])
-                        ),
-                        "answer_speech": str(
-                            item.get("answer_speech", item.get("answer_label", ""))
-                        ),
-                    })
-            if len(out) == 2:
-                return out
-    except Exception as e:
-        print("Gemini error, using fallback:", e)
+    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
+    for model_name in models:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{model_name}:generateContent?key={api_key}"
+        ).strip()
+        try:
+            res = requests.post(
+                url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25
+            )
+            res.raise_for_status()
+            txt = res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if txt.startswith("```"):
+                txt = txt.strip("`")
+                if txt.startswith("json"):
+                    txt = txt[4:]
+                txt = txt.strip()
+            data = json.loads(txt)
+            if isinstance(data, list) and len(data) >= 2:
+                out = []
+                for item in data[:2]:
+                    opts = [
+                        (str(o[0]), str(o[1]), str(o[2]))
+                        for o in item.get("options", [])[:3]
+                    ]
+                    if len(opts) == 3 and item.get("question"):
+                        out.append({
+                            "question": str(item["question"]),
+                            "options": opts,
+                            "correct_index": int(item.get("correct_index", 0)) % 3,
+                            "answer_label": str(item.get("answer_label", "")),
+                            "question_speech": str(
+                                item.get("question_speech", item["question"])
+                            ),
+                            "answer_speech": str(
+                                item.get("answer_speech", item.get("answer_label", ""))
+                            ),
+                        })
+                if len(out) == 2:
+                    return out
+        except Exception as e:
+            print(f"Gemini error ({model_name}):", e)
     return FALLBACK_QUIZ
 
 
 def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
+    clean_url = (url or "").strip()
+    if not clean_url.startswith(("http://", "https://")):
+        return False
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         )
     }
-    r = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+    r = requests.get(clean_url, headers=headers, timeout=timeout, allow_redirects=True)
     r.raise_for_status()
     if len(r.content) < 2500:
         return False
@@ -218,13 +226,16 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
 
 
 def _download_valid_video(url: str, out_path: str, timeout: int = 20) -> bool:
+    clean_url = (url or "").strip()
+    if not clean_url.startswith(("http://", "https://")):
+        return False
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         )
     }
-    r = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+    r = requests.get(clean_url, headers=headers, timeout=timeout, allow_redirects=True)
     r.raise_for_status()
     if len(r.content) < 15000:
         return False
@@ -255,7 +266,8 @@ def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
         )
     }
     try:
-        search_url = f"[https://unsplash.com/s/photos/](https://unsplash.com/s/photos/){quote(short_q.replace(' ', '-'))}"
+        slug = quote(short_q.replace(" ", "-"))
+        search_url = f"[https://unsplash.com/s/photos/](https://unsplash.com/s/photos/){slug}".strip()
         r = requests.get(search_url, headers=headers, timeout=12)
         r.raise_for_status()
         matches = re.findall(
@@ -263,7 +275,7 @@ def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
             r.text,
         )
         for m in matches:
-            clean_u = m.replace("&amp;", "&")
+            clean_u = m.replace("&amp;", "&").strip()
             if "auto=format" not in clean_u:
                 sep = "&" if "?" in clean_u else "?"
                 clean_u = f"{clean_u}{sep}auto=format&fit=crop&w=400&q=80"
@@ -302,10 +314,11 @@ def prepare_option_clip(
 
     if api_key:
         try:
+            q_enc = quote(short_q)
             v_url = (
                 f"[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=){api_key}"
-                f"&q={quote(short_q)}&safesearch=true&per_page=5"
-            )
+                f"&q={q_enc}&safesearch=true&per_page=5"
+            ).strip()
             r = requests.get(v_url, timeout=12)
             r.raise_for_status()
             hits = r.json().get("hits", [])
@@ -351,10 +364,11 @@ def prepare_option_clip(
     got_photo = False
     if api_key:
         try:
+            q_enc = quote(short_q)
             p_url = (
                 f"[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=){api_key}"
-                f"&q={quote(short_q)}&image_type=photo&safesearch=true&per_page=6"
-            )
+                f"&q={q_enc}&image_type=photo&safesearch=true&per_page=6"
+            ).strip()
             r = requests.get(p_url, timeout=10)
             r.raise_for_status()
             hits = r.json().get("hits", [])
