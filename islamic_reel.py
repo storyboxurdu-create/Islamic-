@@ -90,7 +90,8 @@ def escape_drawtext(s: str) -> str:
         .replace(":", "\\:")
         .replace("'", "\\'")
         .replace("%", "\\%")
-        .replace("[", "\\[") .replace("]", "\\]")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
     )
 
 
@@ -136,7 +137,7 @@ def generate_gemini_quiz() -> list[dict]:
 Generate 2 short, clear, engaging Islamic quiz questions in Urdu for a YouTube Short.
 Rules:
 - Use simple, natural Urdu (max 2 short lines per question, 1-3 Urdu words per option).
-- Each option (A, B, C) must include 1-2 simple concrete English search words for real photos (e.g. "money", "family", "mosque", "quran", "sleep").
+- Each option (A, B, C) must include 1-2 simple concrete English search words for stock videos/photos (e.g. "money", "family", "mosque", "quran", "sleep").
 - Include correct_index (0, 1, or 2), answer_label in Urdu, question_speech (complete Urdu question + options), and answer_speech (clear Urdu answer).
 - Avoid repeating these previous questions:
 {avoid_text}
@@ -217,8 +218,37 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
     return True
 
 
+def _download_valid_video(url: str, out_path: str, timeout: int = 20) -> bool:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        )
+    }
+    r = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
+    r.raise_for_status()
+    if len(r.content) < 15000:
+        return False
+    with open(out_path, "wb") as f:
+        f.write(r.content)
+    probe = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type",
+            "-of",
+            "csv=p=0",
+            out_path,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return probe.returncode == 0 and "video" in probe.stdout
+
+
 def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
-    # Public Unsplash photo search page scrape (no key needed) for a real photo URL
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -245,54 +275,122 @@ def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
     return False
 
 
-def fetch_option_photo(query: str, out_path: str) -> str | None:
+def build_rounded_mask_png(w: int, h: int, radius: int, out_png: str) -> str:
+    mask = Image.new("L", (w, h), 0)
+    mdraw = ImageDraw.Draw(mask)
+    mdraw.rounded_rectangle([0, 0, w, h], radius=radius, fill=255)
+    mask.save(out_png)
+    return out_png
+
+
+def prepare_option_clip(
+    query: str,
+    clip_path: str,
+    work_dir: str,
+    tag: str,
+    w: int = 204,
+    h: int = 160,
+    clip_dur: float = 4.0,
+) -> str | None:
     api_key = os.environ.get("PIXABAY_API_KEY", "").strip()
     cleaned_q = re.sub(r"[^A-Za-z\s]+", " ", query or "").strip()
     words = [w_item for w_item in cleaned_q.split() if len(w_item) >= 2]
     short_q = " ".join(words[:2])
-
     if not short_q:
         return None
 
+    raw_mp4 = os.path.join(work_dir, f"{tag}_raw.mp4")
+    got_video = False
+
     if api_key:
         try:
-            url = (
+            v_url = (
+                f"[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=){api_key}"
+                f"&q={quote(short_q)}&safesearch=true&per_page=5"
+            )
+            r = requests.get(v_url, timeout=12)
+            r.raise_for_status()
+            hits = r.json().get("hits", [])
+            for hit in hits:
+                vids = hit.get("videos", {})
+                candidate = (
+                    (vids.get("tiny") or {}).get("url")
+                    or (vids.get("small") or {}).get("url")
+                    or (vids.get("medium") or {}).get("url")
+                )
+                if candidate and _download_valid_video(candidate, raw_mp4):
+                    got_video = True
+                    break
+        except Exception as e:
+            print("Pixabay video skip:", short_q, e)
+
+    if got_video:
+        try:
+            vf = (
+                f"trim=duration={clip_dur:.2f},setpts=PTS-STARTPTS,"
+                f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+                f"crop={w}:{h},fps=30,format=rgba"
+            )
+            run_cmd([
+                "ffmpeg",
+                "-y",
+                "-i",
+                raw_mp4,
+                "-t",
+                f"{clip_dur:.2f}",
+                "-vf",
+                vf,
+                "-an",
+                "-c:v",
+                "png",
+                os.path.join(work_dir, f"{tag}_frames_%04d.png"),
+            ])
+            return os.path.join(work_dir, f"{tag}_frames_%04d.png")
+        except Exception as e:
+            print("Video frame extract error:", short_q, e)
+
+    # Real photo fallback turned into subtle motion frames
+    photo_jpg = os.path.join(work_dir, f"{tag}_photo.jpg")
+    got_photo = False
+    if api_key:
+        try:
+            p_url = (
                 f"[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=){api_key}"
                 f"&q={quote(short_q)}&image_type=photo&safesearch=true&per_page=6"
             )
-            r = requests.get(url, timeout=10)
+            r = requests.get(p_url, timeout=10)
             r.raise_for_status()
             hits = r.json().get("hits", [])
             for hit in hits:
                 img_url = hit.get("webformatURL") or hit.get("largeImageURL")
-                if img_url and _download_valid_img(img_url, out_path):
-                    return out_path
+                if img_url and _download_valid_img(img_url, photo_jpg):
+                    got_photo = True
+                    break
         except Exception as e:
-            print("Pixabay error:", short_q, e)
+            print("Pixabay photo skip:", short_q, e)
 
-    if _fetch_unsplash_real_photo(short_q, out_path):
-        return out_path
+    if not got_photo:
+        got_photo = _fetch_unsplash_real_photo(short_q, photo_jpg)
+
+    if got_photo and os.path.exists(photo_jpg):
+        im = Image.open(photo_jpg).convert("RGB")
+        n_frames = int(clip_dur * 30)
+        for f_i in range(n_frames):
+            t_frac = f_i / max(1, n_frames - 1)
+            zoom = 1.0 + 0.08 * math.sin(t_frac * math.pi)
+            sw, sh = int(w * zoom), int(h * zoom)
+            sc = max(sw / im.width, sh / im.height)
+            rw, rh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
+            resized = im.resize((rw, rh), Image.Resampling.LANCZOS)
+            x0 = max(0, (rw - sw) // 2)
+            y0 = max(0, (rh - sh) // 2)
+            sub = resized.crop((x0, y0, x0 + sw, y0 + sh)).resize(
+                (w, h), Image.Resampling.LANCZOS
+            )
+            sub.save(os.path.join(work_dir, f"{tag}_frames_{f_i+1:04d}.png"))
+        return os.path.join(work_dir, f"{tag}_frames_%04d.png")
 
     return None
-
-
-def fit_rounded_photo(path: str | None, w: int, h: int, radius: int = 20) -> Image.Image:
-    if path and os.path.exists(path):
-        im = Image.open(path).convert("RGB")
-        scale = max(w / im.width, h / im.height)
-        nw, nh = max(1, int(im.width * scale)), max(1, int(im.height * scale))
-        im = im.resize((nw, nh), Image.Resampling.LANCZOS)
-        x0 = max(0, (nw - w) // 2)
-        y0 = max(0, (nh - h) // 2)
-        cropped = im.crop((x0, y0, x0 + w, y0 + h)).convert("RGBA")
-    else:
-        cropped = Image.new("RGBA", (w, h), (235, 240, 237, 255))
-
-    mask = Image.new("L", (w, h), 0)
-    mdraw = ImageDraw.Draw(mask)
-    mdraw.rounded_rectangle([0, 0, w, h], radius=radius, fill=255)
-    cropped.putalpha(mask)
-    return cropped
 
 
 def make_madinah_background() -> Image.Image:
@@ -362,13 +460,11 @@ def draw_soft_card(
 
 def render_base_card_png(
     item: dict,
-    thumb_paths: list[str | None],
     out_png: str,
     timer_num: int | None = None,
     show_answer: bool = False,
 ) -> str:
     bg = make_madinah_background().convert("RGBA")
-    badge_font = get_latin_font(34)
     timer_font = get_latin_font(54)
 
     draw_soft_card(
@@ -399,415 +495,3 @@ def render_base_card_png(
             radius=17,
             fill=(18, 56, 48, 230),
             outline=(214, 176, 82, 140),
-            shadow_color=(4, 16, 14, 70),
-            width=2,
-        )
-        frac = max(0.06, min(1.0, timer_num / 5.0))
-        fw = max(24, int((bx2 - bx1 - 10) * frac))
-        bdraw = ImageDraw.Draw(bg)
-        bdraw.rounded_rectangle(
-            [bx1 + 5, by1 + 5, bx1 + 5 + fw, by2 - 5],
-            radius=12,
-            fill=(226, 182, 72, 255),
-        )
-
-    start_y = 678
-    row_h = 192
-    gap = 22
-    correct_idx = item.get("correct_index", 0)
-
-    for idx in range(3):
-        y1 = start_y + idx * (row_h + gap)
-        y2 = y1 + row_h
-        is_win = show_answer and (idx == correct_idx)
-
-        if is_win:
-            fill_col = (255, 247, 204, 255)
-            out_col = (46, 175, 102, 255)
-            b_w = 4
-        else:
-            fill_col = (252, 250, 244, 248)
-            out_col = (214, 176, 82, 165)
-            b_w = 3
-
-        draw_soft_card(
-            bg,
-            [58, y1, 1022, y2],
-            radius=28,
-            fill=fill_col,
-            outline=out_col,
-            shadow_color=(4, 16, 14, 105),
-            width=b_w,
-        )
-
-        thumb_w, thumb_h = 204, row_h - 32
-        thumb_x, thumb_y = 78, y1 + 16
-        rounded_photo = fit_rounded_photo(
-            thumb_paths[idx], thumb_w, thumb_h, radius=20
-        )
-        bg.alpha_composite(rounded_photo, (thumb_x, thumb_y))
-
-        b_letter = ["A", "B", "C"][idx]
-        badge_x1, badge_y1 = thumb_x + 10, thumb_y + 10
-        badge_x2, badge_y2 = badge_x1 + 46, badge_y1 + 42
-        row_draw = ImageDraw.Draw(bg)
-        row_draw.rounded_rectangle(
-            [badge_x1, badge_y1, badge_x2, badge_y2],
-            radius=11,
-            fill=(22, 122, 74, 255) if is_win else (18, 54, 46, 245),
-            outline=(226, 182, 72, 220),
-            width=2,
-        )
-        row_draw.text(
-            ((badge_x1 + badge_x2) // 2, (badge_y1 + badge_y2) // 2),
-            b_letter,
-            fill=(255, 248, 220, 255),
-            font=badge_font,
-            anchor="mm",
-        )
-
-    if timer_num is not None and not show_answer:
-        draw_soft_card(
-            bg,
-            [445, 1326, 635, 1426],
-            radius=28,
-            fill=(16, 52, 44, 245),
-            outline=(226, 182, 72, 235),
-            shadow_color=(4, 16, 14, 110),
-            width=3,
-        )
-        fdraw = ImageDraw.Draw(bg)
-        fdraw.text(
-            (540, 1376),
-            str(timer_num),
-            fill=(248, 212, 92, 255),
-            font=timer_font,
-            anchor="mm",
-        )
-
-    if show_answer and item.get("answer_label"):
-        draw_soft_card(
-            bg,
-            [58, 1326, 1022, 1426],
-            radius=28,
-            fill=(20, 118, 72, 250),
-            outline=(232, 194, 88, 240),
-            shadow_color=(4, 16, 14, 120),
-            width=3,
-        )
-
-    bg.convert("RGB").save(out_png)
-    return out_png
-
-
-def render_slot_clip_with_ffmpeg(
-    base_png: str,
-    item: dict,
-    dur: float,
-    out_mp4: str,
-    show_answer: bool = False,
-):
-    filters = [f"scale={W}:{H},fps=30,format=yuv420p"]
-    font_arg = escape_drawtext(URDU_FONT_FILE)
-
-    tag_txt = escape_drawtext("مدینہ کوئز")
-    filters.append(
-        f"drawtext=fontfile='{font_arg}':text='{tag_txt}':fontcolor=#F5DF98:fontsize=34:x=(w-text_w)/2:y=135-text_h/2"
-    )
-
-    q_lines = [ln.strip() for ln in item["question"].split("\n") if ln.strip()]
-    if len(q_lines) == 1:
-        q_positions = [(q_lines[0], 390)]
-    else:
-        q_positions = [(q_lines[0], 338), (q_lines[1], 442)]
-
-    for q_line, y_pos in q_positions:
-        q_esc = escape_drawtext(q_line)
-        filters.append(
-            f"drawtext=fontfile='{font_arg}':text='{q_esc}':fontcolor=#132420:fontsize=68:x=(w-text_w)/2:y={y_pos}-text_h/2"
-        )
-
-    start_y = 678
-    row_h = 192
-    gap = 22
-    for idx, (_, _, label) in enumerate(item["options"][:3]):
-        y_center = start_y + idx * (row_h + gap) + row_h // 2
-        opt_esc = escape_drawtext(label.strip())
-        filters.append(
-            f"drawtext=fontfile='{font_arg}':text='{opt_esc}':fontcolor=#132420:fontsize=56:x=984-text_w:y={y_center}-text_h/2"
-        )
-
-    if show_answer and item.get("answer_label"):
-        ans_esc = escape_drawtext(item["answer_label"].strip())
-        filters.append(
-            f"drawtext=fontfile='{font_arg}':text='{ans_esc}':fontcolor=#FFFDF5:fontsize=46:x=(w-text_w)/2:y=1376-text_h/2"
-        )
-
-    vf_expr = ",".join(filters)
-    run_cmd([
-        "ffmpeg",
-        "-y",
-        "-loop",
-        "1",
-        "-i",
-        base_png,
-        "-t",
-        f"{dur:.3f}",
-        "-vf",
-        vf_expr,
-        "-c:v",
-        "libx264",
-        "-preset",
-        "fast",
-        "-crf",
-        "21",
-        out_mp4,
-    ])
-
-
-async def _tts_save(text: str, out_mp3: str, rate: str = "+0%", pitch: str = "-2Hz"):
-    for voice in ["ur-PK-AsadNeural", "ur-PK-UzmaNeural"]:
-        try:
-            comm = edge_tts.Communicate(text, voice=voice, rate=rate, pitch=pitch)
-            await asyncio.wait_for(comm.save(out_mp3), timeout=20)
-            if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 400:
-                return
-        except Exception as e:
-            print("TTS retry:", voice, e)
-
-
-def _mp3_to_mono_samples(
-    mp3_path: str, sr: int, work_dir: str, tag: str
-) -> list[float]:
-    if not (
-        HAS_TTS and os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 400
-    ):
-        return []
-    wav_tmp = os.path.join(work_dir, f"{tag}_tmp.wav")
-    try:
-        run_cmd([
-            "ffmpeg",
-            "-y",
-            "-i",
-            mp3_path,
-            "-ar",
-            str(sr),
-            "-ac",
-            "1",
-            "-f",
-            "wav",
-            wav_tmp,
-        ])
-        with wave.open(wav_tmp, "rb") as wf:
-            n = wf.getnframes()
-            raw = struct.unpack(f"<{n}h", wf.readframes(n))
-            return [(x / 32768.0) * 0.96 for x in raw]
-    except Exception as e:
-        print("WAV decode error:", tag, e)
-        return []
-
-
-def build_dynamic_question_track(
-    item: dict, out_wav: str, work_dir: str
-) -> tuple[str, float, float, float]:
-    sr = 44100
-    base_name = os.path.basename(out_wav)
-
-    q_speech = item.get("question_speech", "")
-    a_speech = item.get("answer_speech", item.get("answer_label", ""))
-
-    q_samples: list[float] = []
-    if HAS_TTS and q_speech.strip():
-        q_mp3 = os.path.join(work_dir, f"{base_name}_q.mp3")
-        asyncio.run(_tts_save(q_speech, q_mp3, rate="+0%", pitch="-2Hz"))
-        q_samples = _mp3_to_mono_samples(q_mp3, sr, work_dir, f"{base_name}_q")
-
-    intro_dur = max(3.0, len(q_samples) / sr + 0.25)
-
-    a_samples: list[float] = []
-    if HAS_TTS and a_speech.strip():
-        a_mp3 = os.path.join(work_dir, f"{base_name}_a.mp3")
-        asyncio.run(_tts_save(a_speech, a_mp3, rate="+0%", pitch="-2Hz"))
-        a_samples = _mp3_to_mono_samples(a_mp3, sr, work_dir, f"{base_name}_a")
-
-    buzz_dur = 0.8
-    ans_dur = max(2.2, buzz_dur + len(a_samples) / sr + 0.35)
-    timer_dur = 5.0
-    total_dur = intro_dur + timer_dur + ans_dur
-
-    total_n = int(total_dur * sr)
-    samples = [0.0] * total_n
-
-    for i, val in enumerate(q_samples):
-        if i < total_n:
-            samples[i] += val
-
-    timer_start = intro_dur
-    for sec_i in range(5):
-        t_s = timer_start + sec_i * 1.0
-        s_i = int(t_s * sr)
-        tick_len = int(0.06 * sr)
-        for k in range(tick_len):
-            pos = s_i + k
-            if pos < total_n:
-                t_rel = k / sr
-                env = math.exp(-k / (0.016 * sr))
-                snap = 0.34 * env * math.sin(2 * math.pi * 1650 * t_rel)
-                body = 0.16 * env * math.sin(2 * math.pi * 680 * t_rel)
-                samples[pos] += snap + body
-
-    ans_start = intro_dur + timer_dur
-    b_start_i = int(ans_start * sr)
-    b_len = int(buzz_dur * sr)
-    for k in range(b_len):
-        pos = b_start_i + k
-        if pos < total_n:
-            t_rel = k / sr
-            fade_in = min(1.0, k / (0.015 * sr))
-            fade_out = min(1.0, (b_len - k) / (0.06 * sr))
-            tone = 0.28 * math.sin(2 * math.pi * 660 * t_rel) + 0.11 * math.sin(
-                2 * math.pi * 1320 * t_rel
-            )
-            samples[pos] += tone * fade_in * fade_out
-
-    speech_a_start_i = int((ans_start + buzz_dur + 0.1) * sr)
-    for i, val in enumerate(a_samples):
-        pos = speech_a_start_i + i
-        if pos < total_n:
-            samples[pos] += val
-
-    with wave.open(out_wav, "wb") as out_wf:
-        out_wf.setnchannels(2)
-        out_wf.setsampwidth(2)
-        out_wf.setframerate(sr)
-        packed = bytearray()
-        for s in samples:
-            clamped = max(-0.98, min(0.98, s))
-            iv = int(clamped * 32767)
-            rec = struct.pack("<hh", iv, iv)
-            packed.extend(rec)
-        out_wf.writeframes(packed)
-
-    return out_wav, intro_dur, timer_dur, ans_dur
-
-
-def main():
-    work_dir = os.path.abspath("quiz_build")
-    os.makedirs(work_dir, exist_ok=True)
-    print("Starting islamic_reel.py ->", FINAL_MP4)
-    print("Using Urdu font:", URDU_FONT_FILE)
-
-    quiz_items = generate_gemini_quiz()
-    print("Loaded quiz items:", len(quiz_items))
-
-    video_parts = []
-    audio_parts = []
-    total_video_sec = 0.0
-
-    for q_idx, item in enumerate(quiz_items[:2]):
-        print(f"Building Q{q_idx+1}...")
-        thumb_paths = []
-        for o_idx, (_, photo_query, _) in enumerate(item["options"][:3]):
-            p_file = os.path.join(work_dir, f"q{q_idx+1}_opt{o_idx+1}.jpg")
-            thumb_paths.append(fetch_option_photo(photo_query, p_file))
-
-        wav_p = os.path.join(work_dir, f"q{q_idx+1}_full.wav")
-        _, intro_dur, timer_dur, ans_dur = build_dynamic_question_track(
-            item, wav_p, work_dir
-        )
-        audio_parts.append(wav_p)
-        total_video_sec += intro_dur + timer_dur + ans_dur
-
-        slots = [
-            ("q_intro", intro_dur, None, False),
-            ("t_5", 1.0, 5, False),
-            ("t_4", 1.0, 4, False),
-            ("t_3", 1.0, 3, False),
-            ("t_2", 1.0, 2, False),
-            ("t_1", 1.0, 1, False),
-            ("t_ans", ans_dur, None, True),
-        ]
-
-        for tag, dur, t_num, is_ans in slots:
-            base_png = os.path.join(work_dir, f"q{q_idx+1}_{tag}_base.png")
-            mp4_p = os.path.join(work_dir, f"q{q_idx+1}_{tag}.mp4")
-            render_base_card_png(
-                item, thumb_paths, base_png, timer_num=t_num, show_answer=is_ans
-            )
-            render_slot_clip_with_ffmpeg(
-                base_png, item, dur, mp4_p, show_answer=is_ans
-            )
-            video_parts.append(mp4_p)
-
-    v_list = os.path.join(work_dir, "v_list.txt")
-    with open(v_list, "w", encoding="utf-8") as f:
-        for vp in video_parts:
-            f.write(f"file '{vp}'\n")
-
-    a_list = os.path.join(work_dir, "a_list.txt")
-    with open(a_list, "w", encoding="utf-8") as f:
-        for ap in audio_parts:
-            f.write(f"file '{ap}'\n")
-
-    merged_v = os.path.join(work_dir, "merged_v.mp4")
-    merged_a = os.path.join(work_dir, "merged_a.wav")
-
-    run_cmd([
-        "ffmpeg",
-        "-y",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-        v_list,
-        "-c",
-        "copy",
-        merged_v,
-    ])
-    run_cmd([
-        "ffmpeg",
-        "-y",
-        "-f",
-        "concat",
-        "-safe",
-        "0",
-        "-i",
-        a_list,
-        "-c",
-        "copy",
-        merged_a,
-    ])
-
-    final_dur = min(59.0, total_video_sec)
-    run_cmd([
-        "ffmpeg",
-        "-y",
-        "-i",
-        merged_v,
-        "-i",
-        merged_a,
-        "-t",
-        f"{final_dur:.2f}",
-        "-map",
-        "0:v",
-        "-map",
-        "1:a",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "128k",
-        FINAL_MP4,
-    ])
-
-    save_history([x["question"] for x in quiz_items[:2]])
-    print(
-        f"Successfully built {FINAL_MP4} ({final_dur:.1f}s,"
-        f" {os.path.getsize(FINAL_MP4)} bytes)"
-    )
-
-
-if __name__ == "__main__":
-    main()
