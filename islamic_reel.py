@@ -48,6 +48,17 @@ FALLBACK_QUIZ = [
 ]
 
 
+def clean_ascii_url(raw: str) -> str:
+    s = "".join(ch for ch in (raw or "") if ord(ch) < 128 and not ch.isspace())
+    idx_https = s.find("https://")
+    idx_http = s.find("http://")
+    if idx_https != -1:
+        s = s[idx_https:]
+    elif idx_http != -1:
+        s = s[idx_http:]
+    return s
+
+
 def discover_urdu_font() -> str:
     preferred = [
         "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
@@ -125,7 +136,9 @@ def save_history(questions_used: list[str]) -> None:
 
 
 def generate_gemini_quiz() -> list[dict]:
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    api_key = "".join(
+        ch for ch in os.environ.get("GEMINI_API_KEY", "") if ord(ch) < 128 and not ch.isspace()
+    )
     if not api_key:
         return FALLBACK_QUIZ
 
@@ -157,12 +170,11 @@ Return ONLY valid JSON list of 2 items:
   }}
 ]
 """
-    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
-    for model_name in models:
-        url = (
+    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+        url = clean_ascii_url(
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{model_name}:generateContent?key={api_key}"
-        ).strip()
+        )
         try:
             res = requests.post(
                 url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25
@@ -198,12 +210,12 @@ Return ONLY valid JSON list of 2 items:
                 if len(out) == 2:
                     return out
         except Exception as e:
-            print(f"Gemini error ({model_name}):", e)
+            print(f"Gemini error ({model_name}):", repr(e))
     return FALLBACK_QUIZ
 
 
 def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
-    clean_url = (url or "").strip()
+    clean_url = clean_ascii_url(url)
     if not clean_url.startswith(("http://", "https://")):
         return False
     headers = {
@@ -226,7 +238,7 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
 
 
 def _download_valid_video(url: str, out_path: str, timeout: int = 20) -> bool:
-    clean_url = (url or "").strip()
+    clean_url = clean_ascii_url(url)
     if not clean_url.startswith(("http://", "https://")):
         return False
     headers = {
@@ -267,7 +279,7 @@ def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
     }
     try:
         slug = quote(short_q.replace(" ", "-"))
-        search_url = f"[https://unsplash.com/s/photos/](https://unsplash.com/s/photos/){slug}".strip()
+        search_url = clean_ascii_url("[https://unsplash.com/s/photos/](https://unsplash.com/s/photos/)" + slug)
         r = requests.get(search_url, headers=headers, timeout=12)
         r.raise_for_status()
         matches = re.findall(
@@ -275,14 +287,14 @@ def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
             r.text,
         )
         for m in matches:
-            clean_u = m.replace("&amp;", "&").strip()
+            clean_u = clean_ascii_url(m.replace("&amp;", "&"))
             if "auto=format" not in clean_u:
                 sep = "&" if "?" in clean_u else "?"
                 clean_u = f"{clean_u}{sep}auto=format&fit=crop&w=400&q=80"
             if _download_valid_img(clean_u, out_path):
                 return True
     except Exception as e:
-        print("Unsplash backup error:", short_q, e)
+        print("Unsplash backup error:", short_q, repr(e))
     return False
 
 
@@ -302,10 +314,11 @@ def prepare_option_clip(
     h: int = 160,
     clip_dur: float = 4.0,
 ) -> str | None:
-    api_key = os.environ.get("PIXABAY_API_KEY", "").strip()
+    api_key = clean_ascii_url(os.environ.get("PIXABAY_API_KEY", ""))
     cleaned_q = re.sub(r"[^A-Za-z\s]+", " ", query or "").strip()
     words = [w_item for w_item in cleaned_q.split() if len(w_item) >= 2]
     short_q = " ".join(words[:2])
+    print(f"Media[{tag}] q='{short_q}' key_len={len(api_key)}")
     if not short_q:
         return None
 
@@ -315,13 +328,17 @@ def prepare_option_clip(
     if api_key:
         try:
             q_enc = quote(short_q)
-            v_url = (
-                f"[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=){api_key}"
-                f"&q={q_enc}&safesearch=true&per_page=5"
-            ).strip()
+            v_url = clean_ascii_url(
+                "[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=)"
+                + api_key
+                + "&q="
+                + q_enc
+                + "&safesearch=true&per_page=5"
+            )
             r = requests.get(v_url, timeout=12)
             r.raise_for_status()
             hits = r.json().get("hits", [])
+            print(f"  Pixabay video hits={len(hits)} for '{short_q}'")
             for hit in hits:
                 vids = hit.get("videos", {})
                 candidate = (
@@ -333,7 +350,7 @@ def prepare_option_clip(
                     got_video = True
                     break
         except Exception as e:
-            print("Pixabay video skip:", short_q, e)
+            print("  Pixabay video err:", short_q, repr(e))
 
     if got_video:
         try:
@@ -358,27 +375,31 @@ def prepare_option_clip(
             ])
             return os.path.join(work_dir, f"{tag}_frames_%04d.png")
         except Exception as e:
-            print("Video frame extract error:", short_q, e)
+            print("  Video frame extract err:", short_q, repr(e))
 
     photo_jpg = os.path.join(work_dir, f"{tag}_photo.jpg")
     got_photo = False
     if api_key:
         try:
             q_enc = quote(short_q)
-            p_url = (
-                f"[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=){api_key}"
-                f"&q={q_enc}&image_type=photo&safesearch=true&per_page=6"
-            ).strip()
+            p_url = clean_ascii_url(
+                "[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=)"
+                + api_key
+                + "&q="
+                + q_enc
+                + "&image_type=photo&safesearch=true&per_page=6"
+            )
             r = requests.get(p_url, timeout=10)
             r.raise_for_status()
             hits = r.json().get("hits", [])
+            print(f"  Pixabay photo hits={len(hits)} for '{short_q}'")
             for hit in hits:
                 img_url = hit.get("webformatURL") or hit.get("largeImageURL")
                 if img_url and _download_valid_img(img_url, photo_jpg):
                     got_photo = True
                     break
         except Exception as e:
-            print("Pixabay photo skip:", short_q, e)
+            print("  Pixabay photo err:", short_q, repr(e))
 
     if not got_photo:
         got_photo = _fetch_unsplash_real_photo(short_q, photo_jpg)
