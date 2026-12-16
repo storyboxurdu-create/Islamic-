@@ -24,7 +24,7 @@ FALLBACK_QUIZ = [
     {
         "question": "زندگی کی آخری ساعتوں میں\nانسان کو کیا یاد آتا ہے؟",
         "options": [
-            ("A)", "money bag", "دولت"),
+            ("A)", "money", "دولت"),
             ("B)", "family", "رشتے"),
             ("C)", "mistake", "غلطیاں"),
         ],
@@ -36,9 +36,9 @@ FALLBACK_QUIZ = [
     {
         "question": "اللہ اپنے بندے سے\nکب سب سے زیادہ خوش ہوتا ہے؟",
         "options": [
-            ("A)", "sleep bed", "جب وہ سوتا ہے"),
+            ("A)", "sleep", "جب وہ سوتا ہے"),
             ("B)", "football", "جب وہ کھیلتا ہے"),
-            ("C)", "mosque quran", "جب وہ توبہ کرتا ہے"),
+            ("C)", "mosque", "جب وہ توبہ کرتا ہے"),
         ],
         "correct_index": 2,
         "answer_label": "درست جواب: جب وہ توبہ کرتا ہے",
@@ -136,7 +136,7 @@ def generate_gemini_quiz() -> list[dict]:
 Generate 2 short, clear, engaging Islamic quiz questions in Urdu for a YouTube Short.
 Rules:
 - Use simple, natural Urdu (max 2 short lines per question, 1-3 Urdu words per option).
-- Each option (A, B, C) must include 1-2 simple English search words for Pixabay (e.g. "money", "family", "mosque", "quran", "sleep").
+- Each option (A, B, C) must include 1-2 simple concrete English search words for real photos (e.g. "money", "family", "mosque", "quran", "sleep").
 - Include correct_index (0, 1, or 2), answer_label in Urdu, question_speech (complete Urdu question + options), and answer_speech (clear Urdu answer).
 - Avoid repeating these previous questions:
 {avoid_text}
@@ -204,7 +204,7 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         )
     }
-    r = requests.get(url, headers=headers, timeout=timeout)
+    r = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
     r.raise_for_status()
     if len(r.content) < 2500:
         return False
@@ -217,277 +217,44 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
     return True
 
 
-def _make_thumb_gradient(
-    w: int, h: int, top_col: tuple[int, int, int], bot_col: tuple[int, int, int]
-) -> Image.Image:
-    im = Image.new("RGB", (w, h), top_col)
-    dr = ImageDraw.Draw(im)
-    for y in range(h):
-        t = y / max(1, h - 1)
-        r = int(top_col[0] + (bot_col[0] - top_col[0]) * t)
-        g = int(top_col[1] + (bot_col[1] - top_col[1]) * t)
-        b = int(top_col[2] + (bot_col[2] - top_col[2]) * t)
-        dr.line([(0, y), (w, y)], fill=(r, g, b))
-    return im
+def _fetch_unsplash_real_photo(short_q: str, out_path: str) -> bool:
+    # Public Unsplash photo search page scrape (no key needed) for a real photo URL
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        )
+    }
+    try:
+        search_url = f"[https://unsplash.com/s/photos/](https://unsplash.com/s/photos/){quote(short_q.replace(' ', '-'))}"
+        r = requests.get(search_url, headers=headers, timeout=12)
+        r.raise_for_status()
+        matches = re.findall(
+            r"https://images\.unsplash\.com/photo-[A-Za-z0-9\-]+(?:\?[^\"'\s<>]+)?",
+            r.text,
+        )
+        for m in matches:
+            clean_u = m.replace("&amp;", "&")
+            if "auto=format" not in clean_u:
+                sep = "&" if "?" in clean_u else "?"
+                clean_u = f"{clean_u}{sep}auto=format&fit=crop&w=400&q=80"
+            if _download_valid_img(clean_u, out_path):
+                return True
+    except Exception as e:
+        print("Unsplash backup error:", short_q, e)
+    return False
 
 
-def build_clean_sticker_thumb(
-    query: str, urdu_label: str, out_path: str, w: int = 260, h: int = 190
-) -> str:
-    low = f"{query} {urdu_label}".lower()
-    cx, cy = w // 2, h // 2 + 6
-
-    if any(k in low for k in ["money", "cash", "coin", "دولت", "پیسہ", "مال"]):
-        img = _make_thumb_gradient(w, h, (232, 248, 238), (206, 234, 216))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse([cx - 64, cy + 44, cx + 64, cy + 60], fill=(162, 198, 174))
-        for bx_off, by_off, col in [
-            (-22, -56, (58, 152, 82)),
-            (4, -62, (82, 176, 102)),
-            (-8, -48, (108, 198, 126)),
-        ]:
-            draw.rounded_rectangle(
-                [cx + bx_off, cy + by_off, cx + bx_off + 38, cy + by_off + 24],
-                radius=5,
-                fill=col,
-                outline=(24, 72, 38),
-                width=2,
-            )
-            draw.ellipse(
-                [cx + bx_off + 13, cy + by_off + 6, cx + bx_off + 25, cy + by_off + 18],
-                fill=(228, 250, 234),
-            )
-        draw.ellipse(
-            [cx - 48, cy - 22, cx + 48, cy + 54],
-            fill=(178, 124, 62),
-            outline=(78, 48, 20),
-            width=3,
-        )
-        draw.ellipse([cx - 34, cy - 12, cx + 18, cy + 40], fill=(214, 162, 96))
-        draw.ellipse([cx - 24, cy - 4, cx + 8, cy + 28], fill=(234, 188, 124))
-        draw.rounded_rectangle(
-            [cx - 24, cy - 30, cx + 24, cy - 14],
-            radius=7,
-            fill=(164, 38, 48),
-            outline=(86, 20, 26),
-            width=2,
-        )
-        f = get_latin_font(38)
-        draw.text((cx + 2, cy + 18), "$", fill=(68, 42, 16), font=f, anchor="mm")
-
-    elif any(k in low for k in ["family", "parent", "love", "رشتے", "ماں", "باپ", "ملاقات"]):
-        img = _make_thumb_gradient(w, h, (255, 245, 236), (245, 228, 214))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse([cx - 92, cy + 46, cx + 92, cy + 60], fill=(214, 194, 178))
-        members = [
-            (-68, -16, 12, 26, (54, 126, 214), (42, 60, 106)),
-            (-40, -32, 14, 34, (224, 88, 124), (56, 68, 122)),
-            (-13, -12, 10, 20, (242, 168, 44), (48, 82, 142)),
-            (14, -32, 14, 34, (42, 158, 108), (44, 64, 108)),
-            (41, -18, 12, 26, (148, 92, 214), (58, 66, 118)),
-            (66, -12, 11, 22, (232, 118, 48), (52, 72, 128)),
-        ]
-        for mx, my, rad, bh, shirt_col, pant_col in members:
-            draw.ellipse(
-                [cx + mx - rad, cy + my - rad, cx + mx + rad, cy + my + rad],
-                fill=(244, 196, 158),
-                outline=(48, 38, 30),
-                width=2,
-            )
-            draw.pieslice(
-                [cx + mx - rad, cy + my - rad - 2, cx + mx + rad, cy + my + 2],
-                180,
-                360,
-                fill=(52, 36, 28),
-            )
-            s_top = cy + my + rad + 1
-            draw.rounded_rectangle(
-                [cx + mx - rad - 2, s_top, cx + mx + rad + 2, s_top + bh],
-                radius=7,
-                fill=shirt_col,
-                outline=(38, 42, 50),
-                width=2,
-            )
-            p_top = s_top + bh - 2
-            draw.rectangle(
-                [cx + mx - rad + 1, p_top, cx + mx - 1, p_top + 13], fill=pant_col
-            )
-            draw.rectangle(
-                [cx + mx + 1, p_top, cx + mx + rad - 1, p_top + 13], fill=pant_col
-            )
-
-    elif any(k in low for k in ["mistake", "error", "غلطیاں", "گناہ", "غلط"]):
-        img = _make_thumb_gradient(w, h, (242, 245, 250), (222, 228, 238))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse([cx - 60, cy + 44, cx + 60, cy + 58], fill=(186, 194, 208))
-        draw.ellipse(
-            [cx - 16, cy - 50, cx + 16, cy - 18],
-            fill=(228, 232, 240),
-            outline=(68, 74, 86),
-            width=2,
-        )
-        draw.rounded_rectangle(
-            [cx - 20, cy - 16, cx + 20, cy + 22],
-            radius=10,
-            fill=(228, 232, 240),
-            outline=(68, 74, 86),
-            width=2,
-        )
-        draw.rounded_rectangle(
-            [cx - 15, cy + 20, cx - 3, cy + 50],
-            radius=5,
-            fill=(196, 202, 214),
-            outline=(68, 74, 86),
-            width=2,
-        )
-        draw.rounded_rectangle(
-            [cx + 3, cy + 20, cx + 15, cy + 50],
-            radius=5,
-            fill=(196, 202, 214),
-            outline=(68, 74, 86),
-            width=2,
-        )
-        draw.ellipse(
-            [cx - 70, cy - 54, cx - 30, cy - 14],
-            fill=(38, 178, 82),
-            outline=(18, 92, 42),
-            width=2,
-        )
-        draw.line(
-            [(cx - 59, cy - 34), (cx - 52, cy - 26), (cx - 40, cy - 44)],
-            fill=(255, 255, 255),
-            width=4,
-        )
-        draw.ellipse(
-            [cx + 30, cy - 54, cx + 70, cy - 14],
-            fill=(222, 50, 62),
-            outline=(118, 20, 28),
-            width=2,
-        )
-        draw.line(
-            [(cx + 40, cy - 44), (cx + 60, cy - 24)],
-            fill=(255, 255, 255),
-            width=4,
-        )
-        draw.line(
-            [(cx + 60, cy - 44), (cx + 40, cy - 24)],
-            fill=(255, 255, 255),
-            width=4,
-        )
-
-    elif any(k in low for k in ["forgive", "dua", "pray", "sorry", "معافی", "دعا", "توبہ"]):
-        img = _make_thumb_gradient(w, h, (255, 250, 230), (246, 234, 196))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse([cx - 54, cy - 44, cx + 54, cy + 48], fill=(255, 232, 148))
-        for hx1, hy1, hx2, hy2 in [
-            (cx - 34, cy - 28, cx - 10, cy + 44),
-            (cx + 10, cy - 28, cx + 34, cy + 44),
-            (cx - 44, cy + 12, cx - 18, cy + 48),
-            (cx + 18, cy + 12, cx + 44, cy + 48),
-        ]:
-            draw.rounded_rectangle(
-                [hx1, hy1, hx2, hy2],
-                radius=9,
-                fill=(246, 208, 76),
-                outline=(68, 54, 24),
-                width=2,
-            )
-
-    elif any(k in low for k in ["mosque", "masjid", "quran", "prayer", "مسجد", "نماز"]):
-        img = _make_thumb_gradient(w, h, (226, 246, 238), (198, 232, 218))
-        draw = ImageDraw.Draw(img)
-        draw.pieslice(
-            [cx - 48, cy - 38, cx + 48, cy + 38],
-            180,
-            360,
-            fill=(18, 128, 88),
-            outline=(12, 82, 56),
-            width=2,
-        )
-        draw.rectangle(
-            [cx - 48, cy - 2, cx + 48, cy + 36],
-            fill=(248, 244, 234),
-            outline=(132, 138, 132),
-            width=2,
-        )
-        draw.polygon(
-            [(cx - 24, cy + 44), (cx + 24, cy + 44), (cx + 12, cy + 20), (cx - 12, cy + 20)],
-            fill=(154, 102, 46),
-        )
-        draw.polygon(
-            [(cx - 34, cy + 12), (cx, cy + 22), (cx, cy + 36), (cx - 34, cy + 26)],
-            fill=(255, 253, 244),
-            outline=(116, 116, 116),
-        )
-        draw.polygon(
-            [(cx + 34, cy + 12), (cx, cy + 22), (cx, cy + 36), (cx + 34, cy + 26)],
-            fill=(255, 253, 244),
-            outline=(116, 116, 116),
-        )
-
-    elif any(k in low for k in ["sleep", "bed", "night", "سوتا", "نیند"]):
-        img = _make_thumb_gradient(w, h, (226, 236, 252), (198, 216, 244))
-        draw = ImageDraw.Draw(img)
-        draw.rectangle([cx - 54, cy + 24, cx + 54, cy + 42], fill=(116, 72, 38))
-        draw.rectangle([cx - 54, cy - 16, cx - 42, cy + 42], fill=(116, 72, 38))
-        draw.rounded_rectangle(
-            [cx - 40, cy - 4, cx - 12, cy + 10],
-            radius=4,
-            fill=(250, 252, 255),
-            outline=(152, 168, 190),
-            width=2,
-        )
-        draw.rounded_rectangle(
-            [cx - 42, cy + 6, cx + 52, cy + 26],
-            radius=6,
-            fill=(44, 112, 206),
-        )
-        draw.ellipse([cx + 18, cy - 54, cx + 52, cy - 20], fill=(242, 192, 56))
-        draw.ellipse([cx + 28, cy - 58, cx + 58, cy - 28], fill=(222, 232, 248))
-
-    elif any(k in low for k in ["football", "ball", "sport", "play", "کھیلتا", "کھیل"]):
-        img = _make_thumb_gradient(w, h, (230, 246, 234), (202, 232, 212))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse([cx - 44, cy + 38, cx + 44, cy + 50], fill=(168, 204, 178))
-        r = 40
-        draw.ellipse(
-            [cx - r, cy - r, cx + r, cy + r],
-            fill=(254, 254, 254),
-            outline=(48, 54, 64),
-            width=2,
-        )
-        draw.regular_polygon((cx, cy, 14), 5, fill=(42, 48, 56))
-        for ang_deg in range(0, 360, 72):
-            rad = math.radians(ang_deg)
-            x1 = cx + 14 * math.cos(rad)
-            y1 = cy + 14 * math.sin(rad)
-            x2 = cx + (r - 2) * math.cos(rad)
-            y2 = cy + (r - 2) * math.sin(rad)
-            draw.line([(x1, y1), (x2, y2)], fill=(42, 48, 56), width=2)
-
-    else:
-        img = _make_thumb_gradient(w, h, (234, 246, 241), (208, 230, 221))
-        draw = ImageDraw.Draw(img)
-        draw.ellipse(
-            [cx - 40, cy - 40, cx + 40, cy + 40],
-            fill=(248, 252, 250),
-            outline=(24, 112, 80),
-            width=3,
-        )
-        draw.ellipse([cx - 11, cy - 11, cx + 11, cy + 11], fill=(24, 112, 80))
-
-    img = img.filter(ImageFilter.SMOOTH)
-    img.save(out_path, "JPEG", quality=92)
-    return out_path
-
-
-def fetch_option_photo(query: str, urdu_label: str, out_path: str) -> str:
+def fetch_option_photo(query: str, out_path: str) -> str | None:
     api_key = os.environ.get("PIXABAY_API_KEY", "").strip()
     cleaned_q = re.sub(r"[^A-Za-z\s]+", " ", query or "").strip()
-    words = [w for w in cleaned_q.split() if len(w) >= 2]
+    words = [w_item for w_item in cleaned_q.split() if len(w_item) >= 2]
     short_q = " ".join(words[:2])
 
-    if api_key and short_q:
+    if not short_q:
+        return None
+
+    if api_key:
         try:
             url = (
                 f"[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=){api_key}"
@@ -501,19 +268,25 @@ def fetch_option_photo(query: str, urdu_label: str, out_path: str) -> str:
                 if img_url and _download_valid_img(img_url, out_path):
                     return out_path
         except Exception as e:
-            print("Pixabay skip:", short_q, e)
+            print("Pixabay error:", short_q, e)
 
-    return build_clean_sticker_thumb(query, urdu_label, out_path)
+    if _fetch_unsplash_real_photo(short_q, out_path):
+        return out_path
+
+    return None
 
 
-def fit_rounded_photo(path: str, w: int, h: int, radius: int = 20) -> Image.Image:
-    im = Image.open(path).convert("RGB")
-    scale = max(w / im.width, h / im.height)
-    nw, nh = max(1, int(im.width * scale)), max(1, int(im.height * scale))
-    im = im.resize((nw, nh), Image.Resampling.LANCZOS)
-    x0 = max(0, (nw - w) // 2)
-    y0 = max(0, (nh - h) // 2)
-    cropped = im.crop((x0, y0, x0 + w, y0 + h)).convert("RGBA")
+def fit_rounded_photo(path: str | None, w: int, h: int, radius: int = 20) -> Image.Image:
+    if path and os.path.exists(path):
+        im = Image.open(path).convert("RGB")
+        scale = max(w / im.width, h / im.height)
+        nw, nh = max(1, int(im.width * scale)), max(1, int(im.height * scale))
+        im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+        x0 = max(0, (nw - w) // 2)
+        y0 = max(0, (nh - h) // 2)
+        cropped = im.crop((x0, y0, x0 + w, y0 + h)).convert("RGBA")
+    else:
+        cropped = Image.new("RGBA", (w, h), (235, 240, 237, 255))
 
     mask = Image.new("L", (w, h), 0)
     mdraw = ImageDraw.Draw(mask)
@@ -589,7 +362,7 @@ def draw_soft_card(
 
 def render_base_card_png(
     item: dict,
-    thumb_paths: list[str],
+    thumb_paths: list[str | None],
     out_png: str,
     timer_num: int | None = None,
     show_answer: bool = False,
@@ -934,9 +707,9 @@ def main():
     for q_idx, item in enumerate(quiz_items[:2]):
         print(f"Building Q{q_idx+1}...")
         thumb_paths = []
-        for o_idx, (_, photo_query, urdu_label) in enumerate(item["options"][:3]):
+        for o_idx, (_, photo_query, _) in enumerate(item["options"][:3]):
             p_file = os.path.join(work_dir, f"q{q_idx+1}_opt{o_idx+1}.jpg")
-            thumb_paths.append(fetch_option_photo(photo_query, urdu_label, p_file))
+            thumb_paths.append(fetch_option_photo(photo_query, p_file))
 
         wav_p = os.path.join(work_dir, f"q{q_idx+1}_full.wav")
         _, intro_dur, timer_dur, ans_dur = build_dynamic_question_track(
