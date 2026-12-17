@@ -2,6 +2,7 @@ import glob
 import json
 import os
 import re
+import time
 import requests
 
 STOCK_DIR = os.path.abspath("question_stock")
@@ -58,24 +59,72 @@ def _next_batch_path() -> str:
     return os.path.join(STOCK_DIR, f"success_batch_{nxt:04d}.json")
 
 
+def _is_good_text_model(name: str) -> bool:
+    low = name.lower()
+    if "gemini" not in low:
+        return False
+    bad_words = ("tts", "audio", "image", "embedding", "veo", "imagen", "live", "aqa")
+    return not any(b in low for b in bad_words)
+
+
 def _candidate_models(api_key: str) -> list[str]:
-    models: list[str] = []
+    found: list[str] = []
     try:
         r = requests.get(f"{API_ROOT}/models", params={"key": api_key}, timeout=20)
         r.raise_for_status()
         for m in r.json().get("models", []):
             name = str(m.get("name", "")).replace("models/", "").strip()
             methods = m.get("supportedGenerationMethods", []) or []
-            if name and ("generateContent" in methods or not methods):
-                if "gemini" in name.lower() and "embedding" not in name.lower():
-                    models.append(name)
+            if name and _is_good_text_model(name) and ("generateContent" in methods or not methods):
+                found.append(name)
     except Exception as e:
         print("ListModels err:", repr(e))
 
-    for fallback in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-flash-latest"]:
-        if fallback not in models:
-            models.append(fallback)
-    return models[:6]
+    preferred = [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-1.5-flash",
+    ]
+    ordered = [m for m in preferred if m in found] + [m for m in found if m not in preferred]
+    for fb in preferred:
+        if fb not in ordered:
+            ordered.append(fb)
+    return ordered[:6]
+
+
+def _extract_json_list(txt: str) -> list[dict]:
+    s = (txt or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s, flags=re.S).strip()
+    try:
+        parsed = json.loads(s)
+        if isinstance(parsed, list):
+            return parsed
+        if isinstance(parsed, dict):
+            for v in parsed.values():
+                if isinstance(v, list):
+                    return v
+    except Exception:
+        pass
+    m = re.search(r"\[[\s\S]*\]", s)
+    if m:
+        chunk = m.group(0)
+        try:
+            parsed = json.loads(chunk)
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            last_brace = chunk.rfind("}")
+            if last_brace != -1:
+                try:
+                    parsed = json.loads(chunk[: last_brace + 1] + "]")
+                    if isinstance(parsed, list):
+                        return parsed
+                except Exception:
+                    pass
+    return []
 
 
 def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
@@ -83,7 +132,7 @@ def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing")
 
-    avoid_txt = "\n".join(f"- {q}" for q in avoid_sample[-50:])
+    avoid_txt = "\n".join(f"- {q}" for q in avoid_sample[-40:])
     prompt = (
         f"Generate {count} unique short quiz questions in Urdu about worldly success "
         "(discipline, hard work, skills, habits, time management, money wisdom, focus, patience) for a YouTube Short.\n"
@@ -91,29 +140,38 @@ def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
         "- Question: max 2 short lines in simple natural Urdu.\n"
         "- Each of the 3 options (A, B, C): [\"A)\", \"2-3 word visual English scene\", \"1-3 Urdu words\"].\n"
         "- correct_index must be 0, 1, or 2.\n"
-        "- Include answer_label in Urdu, question_speech, and answer_speech.\n"
+        "- Keep answer_label, question_speech, and answer_speech concise in Urdu.\n"
         f"Do not repeat these questions:\n{avoid_txt}\n"
-        "Return ONLY a valid JSON list."
+        "Return ONLY a valid JSON list without markdown."
     )
 
     for model_name in _candidate_models(api_key):
-        try:
-            r = requests.post(
-                f"{API_ROOT}/models/{model_name}:generateContent",
-                params={"key": api_key},
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=45,
-            )
-            r.raise_for_status()
-            txt = r.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
-            if txt.startswith("```"):
-                txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.S).strip()
-            data = json.loads(txt)
-            if isinstance(data, list) and data:
-                print("Using model:", model_name)
-                return data
-        except Exception as e:
-            print("Gemini batch err:", model_name, repr(e))
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    f"{API_ROOT}/models/{model_name}:generateContent",
+                    params={"key": api_key},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.7},
+                    },
+                    timeout=90,
+                )
+                if r.status_code in (429, 503):
+                    print(f"Gemini status {r.status_code} on {model_name}, waiting...")
+                    time.sleep(4)
+                    continue
+                r.raise_for_status()
+                txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                data = _extract_json_list(txt)
+                if data:
+                    print("Using model:", model_name, "raw_count:", len(data))
+                    return data
+                print("Empty/unparsed list from:", model_name, "preview:", repr(txt[:180]))
+                break
+            except Exception as e:
+                print("Gemini batch err:", model_name, repr(e))
+                time.sleep(2)
     return []
 
 
