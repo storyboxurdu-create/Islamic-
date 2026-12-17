@@ -5,7 +5,6 @@ import os
 import re
 import struct
 import subprocess
-from urllib.parse import quote
 import wave
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import requests
@@ -19,6 +18,9 @@ except ImportError:
 W, H = 1080, 1920
 FINAL_MP4 = os.path.abspath("final_islamic_short.mp4")
 HISTORY_FILE = os.path.abspath("islamic_history.json")
+PIXABAY_VIDEO_API = "https://" + "pixabay.com/api/videos/"
+PIXABAY_PHOTO_API = "https://" + "pixabay.com/api/"
+GEMINI_BASE_URL = "https://" + "generativelanguage.googleapis.com/v1beta/models"
 
 FALLBACK_QUIZ = [
     {
@@ -114,8 +116,10 @@ def generate_gemini_quiz() -> list[dict]:
     )
     for m in ["gemini-2.5-flash", "gemini-2.0-flash"]:
         try:
+            endpoint = f"{GEMINI_BASE_URL}/{m}:generateContent"
             r = requests.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={key}",
+                endpoint,
+                params={"key": key},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
                 timeout=25,
             )
@@ -160,6 +164,41 @@ def _dl_video(url: str, out_p: str) -> bool:
     return p.returncode == 0 and "video" in p.stdout
 
 
+def _dl_img(url: str, out_p: str) -> bool:
+    u = clean_str(url)
+    if not u.startswith(("http://", "https://")):
+        return False
+    headers = {"User-Agent": "IslamicQuizBot/1.0 Mozilla/5.0"}
+    r = requests.get(u, headers=headers, timeout=14, allow_redirects=True)
+    r.raise_for_status()
+    if len(r.content) < 2500:
+        return False
+    with open(out_p, "wb") as f:
+        f.write(r.content)
+    with Image.open(out_p) as im:
+        im.verify()
+    with Image.open(out_p) as im:
+        im.convert("RGB").save(out_p, "JPEG", quality=90)
+    return True
+
+
+def _photo_to_frames(photo_jpg: str, pat: str, work_dir: str, tag: str, w: int, h: int, dur: float) -> str:
+    im = Image.open(photo_jpg).convert("RGB")
+    n_frames = int(dur * 30)
+    for f_i in range(n_frames):
+        zoom = 1.0 + 0.08 * math.sin((f_i / max(1, n_frames - 1)) * math.pi)
+        sw, sh = int(w * zoom), int(h * zoom)
+        sc = max(sw / im.width, sh / im.height)
+        rw, rh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
+        sub = (
+            im.resize((rw, rh), Image.Resampling.LANCZOS)
+            .crop(((rw - sw) // 2, (rh - sh) // 2, (rw + sw) // 2, (rh + sh) // 2))
+            .resize((w, h), Image.Resampling.LANCZOS)
+        )
+        sub.save(os.path.join(work_dir, f"{tag}_frames_{f_i+1:04d}.png"))
+    return pat
+
+
 def prepare_option_clip(query: str, work_dir: str, tag: str, w: int = 204, h: int = 160, dur: float = 4.0) -> str | None:
     key = clean_str(os.environ.get("PIXABAY_API_KEY", ""))
     words = [x for x in re.sub(r"[^A-Za-z\s]+", " ", query or "").split() if len(x) >= 2]
@@ -170,10 +209,14 @@ def prepare_option_clip(query: str, work_dir: str, tag: str, w: int = 204, h: in
     raw_mp4 = os.path.join(work_dir, f"{tag}_raw.mp4")
     pat = os.path.join(work_dir, f"{tag}_frames_%04d.png")
     try:
-        r = requests.get(f"[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=){key}&q={quote(sq)}&safesearch=true&per_page=5", timeout=12)
+        r = requests.get(
+            PIXABAY_VIDEO_API,
+            params={"key": key, "q": sq, "safesearch": "true", "per_page": 5},
+            timeout=12,
+        )
         r.raise_for_status()
         hits = r.json().get("hits", [])
-        print(f"  Pixabay hits={len(hits)} for '{sq}'")
+        print(f"  Pixabay video hits={len(hits)} for '{sq}'")
         for hit in hits:
             vids = hit.get("videos", {})
             cand = (vids.get("tiny") or {}).get("url") or (vids.get("small") or {}).get("url") or (vids.get("medium") or {}).get("url")
@@ -183,7 +226,23 @@ def prepare_option_clip(query: str, work_dir: str, tag: str, w: int = 204, h: in
                 print(f"  OK_VIDEO for '{sq}'")
                 return pat
     except Exception as e:
-        print("  Pixabay err:", sq, repr(e))
+        print("  Pixabay video err:", sq, repr(e))
+
+    photo_jpg = os.path.join(work_dir, f"{tag}_photo.jpg")
+    try:
+        r = requests.get(
+            PIXABAY_PHOTO_API,
+            params={"key": key, "q": sq, "image_type": "photo", "safesearch": "true", "per_page": 6},
+            timeout=10,
+        )
+        r.raise_for_status()
+        for hit in r.json().get("hits", []):
+            img_url = hit.get("webformatURL") or hit.get("largeImageURL")
+            if img_url and _dl_img(img_url, photo_jpg):
+                print(f"  OK_PHOTO for '{sq}'")
+                return _photo_to_frames(photo_jpg, pat, work_dir, tag, w, h, dur)
+    except Exception as e:
+        print("  Pixabay photo err:", sq, repr(e))
     return None
 
 
