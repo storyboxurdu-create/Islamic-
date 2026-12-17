@@ -2,6 +2,7 @@ import glob
 import json
 import os
 import re
+import time
 import requests
 
 STOCK_DIR = os.path.abspath("question_stock")
@@ -80,10 +81,10 @@ def _candidate_models(api_key: str) -> list[str]:
         print("ListModels err:", repr(e))
 
     preferred = [
-        "gemini-2.5-flash",
-        "gemini-2.0-flash",
-        "gemini-flash-latest",
         "gemini-flash-lite-latest",
+        "gemini-flash-latest",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
         "gemini-1.5-flash",
     ]
     ordered = [m for m in preferred if m in found] + [m for m in found if m not in preferred]
@@ -109,10 +110,68 @@ def _extract_json_list(txt: str) -> list[dict]:
         pass
     m = re.search(r"\[[\s\S]*\]", s)
     if m:
-        parsed = json.loads(m.group(0))
-        if isinstance(parsed, list):
-            return parsed
+        chunk = m.group(0)
+        try:
+            parsed = json.loads(chunk)
+            if isinstance(parsed, list):
+                return parsed
+        except Exception:
+            last_brace = chunk.rfind("}")
+            if last_brace != -1:
+                try:
+                    parsed = json.loads(chunk[: last_brace + 1] + "]")
+                    if isinstance(parsed, list):
+                        return parsed
+                except Exception:
+                    pass
     return []
+
+
+def _parse_three_options(raw_opts) -> list[list[str]] | None:
+    letters = ["A", "B", "C"]
+    entries = []
+    if isinstance(raw_opts, dict):
+        for k in ["A", "B", "C", "a", "b", "c", "0", "1", "2"]:
+            if k in raw_opts:
+                entries.append((k, raw_opts[k]))
+    elif isinstance(raw_opts, list):
+        for idx, item in enumerate(raw_opts[:3]):
+            entries.append((letters[idx], item))
+    else:
+        return None
+
+    if len(entries) != 3:
+        return None
+
+    parsed_opts: list[list[str]] = []
+    for oi, (key_lbl, val) in enumerate(entries):
+        b_lbl = f"{letters[oi]})"
+        en_scene = ""
+        ur_lbl = ""
+        if isinstance(val, (list, tuple)):
+            if len(val) >= 3:
+                en_scene = str(val[1]).strip()
+                ur_lbl = str(val[2]).strip()
+            elif len(val) == 2:
+                ur_lbl = str(val[0]).strip()
+                en_scene = str(val[1]).strip()
+            elif len(val) == 1:
+                ur_lbl = str(val[0]).strip()
+        elif isinstance(val, dict):
+            ur_lbl = str(val.get("urdu") or val.get("ur") or val.get("label") or val.get("text") or "").strip()
+            en_scene = str(val.get("scene") or val.get("english") or val.get("en") or "").strip()
+        elif isinstance(val, str):
+            ur_lbl = val.strip()
+
+        if not ur_lbl and en_scene:
+            ur_lbl = en_scene
+        if not en_scene and ur_lbl:
+            en_scene = ur_lbl
+        if not ur_lbl:
+            return None
+        parsed_opts.append([b_lbl, en_scene, ur_lbl])
+
+    return parsed_opts
 
 
 def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
@@ -120,7 +179,7 @@ def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is missing")
 
-    avoid_txt = "\n".join(f"- {q}" for q in avoid_sample[-50:])
+    avoid_txt = "\n".join(f"- {q}" for q in avoid_sample[-40:])
     prompt = (
         f"Generate {count} unique short quiz questions in Urdu about worldly success "
         "(discipline, hard work, skills, habits, time management, money wisdom, focus, patience) for a YouTube Short.\n"
@@ -128,28 +187,38 @@ def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
         "- Question: max 2 short lines in simple natural Urdu.\n"
         "- Each of the 3 options (A, B, C): [\"A)\", \"2-3 word visual English scene\", \"1-3 Urdu words\"].\n"
         "- correct_index must be 0, 1, or 2.\n"
-        "- Include answer_label in Urdu, question_speech, and answer_speech.\n"
+        "- Keep answer_label, question_speech, and answer_speech concise in Urdu.\n"
         f"Do not repeat these questions:\n{avoid_txt}\n"
-        "Return ONLY a valid JSON list."
+        "Return ONLY a valid JSON list without markdown."
     )
 
     for model_name in _candidate_models(api_key):
-        try:
-            r = requests.post(
-                f"{API_ROOT}/models/{model_name}:generateContent",
-                params={"key": api_key},
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=90,
-            )
-            r.raise_for_status()
-            txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            data = _extract_json_list(txt)
-            if data:
-                print("Using model:", model_name, "raw_count:", len(data))
-                return data
-            print("Empty/unparsed list from:", model_name, "preview:", repr(txt[:200]))
-        except Exception as e:
-            print("Gemini batch err:", model_name, repr(e))
+        for attempt in range(2):
+            try:
+                r = requests.post(
+                    f"{API_ROOT}/models/{model_name}:generateContent",
+                    params={"key": api_key},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"maxOutputTokens": 4096, "temperature": 0.7},
+                    },
+                    timeout=90,
+                )
+                if r.status_code in (429, 503):
+                    print(f"Gemini status {r.status_code} on {model_name}, waiting...")
+                    time.sleep(4)
+                    continue
+                r.raise_for_status()
+                txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                data = _extract_json_list(txt)
+                if data:
+                    print("Using model:", model_name, "raw_count:", len(data))
+                    return data
+                print("Empty/unparsed list from:", model_name, "preview:", repr(txt[:180]))
+                break
+            except Exception as e:
+                print("Gemini batch err:", model_name, repr(e))
+                time.sleep(2)
     return []
 
 
@@ -159,31 +228,21 @@ def generate_batch(batch_size: int = 25) -> int:
     valid_new: list[dict] = []
 
     for idx, it in enumerate(raw_items, start=1):
-        if not isinstance(it, dict) or not it.get("question"):
+        if not isinstance(it, dict):
+            print(f"Skip item {idx}: not dict")
             continue
-        q_str = str(it["question"]).strip()
+        q_raw = it.get("question") or it.get("q")
+        if not q_raw:
+            print(f"Skip item {idx}: missing question")
+            continue
+        q_str = str(q_raw).strip()
         qn = _norm(q_str)
         if not qn or qn in seen:
+            print(f"Skip item {idx}: duplicate/empty question")
             continue
-        raw_opts = it.get("options", [])
-        if not isinstance(raw_opts, list) or len(raw_opts) != 3:
-            continue
-        opts = []
-        ok_opts = True
-        for oi, o in enumerate(raw_opts):
-            if not isinstance(o, (list, tuple)) or len(o) < 2:
-                ok_opts = False
-                break
-            b_lbl = str(o[0]).strip() or f"{['A', 'B', 'C'][oi]})"
-            en_scene = str(o[1]).strip()
-            ur_lbl = str(o[2]).strip() if len(o) > 2 else str(o[1]).strip()
-            if not ur_lbl:
-                ok_opts = False
-                break
-            if not en_scene:
-                en_scene = ur_lbl
-            opts.append([b_lbl, en_scene, ur_lbl])
-        if not ok_opts:
+        opts = _parse_three_options(it.get("options"))
+        if not opts:
+            print(f"Skip item {idx}: invalid options -> {repr(it.get('options'))[:120]}")
             continue
 
         ans_lbl = str(it.get("answer_label", "")).strip() or f"درست جواب: {opts[int(it.get('correct_index', 0)) % 3][2]}"
