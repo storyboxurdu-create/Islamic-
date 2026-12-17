@@ -299,14 +299,19 @@ def build_mask(w: int, h: int, rad: int, out_png: str) -> str:
 def render_slot(base_png: str, item: dict, clips: list[str | None], mask_png: str, dur: float, out_mp4: str, work_dir: str, tag: str, show_ans: bool = False):
     tw, th, sy, rh, gp = 204, 160, 678, 192, 22
     c_idx = item.get("correct_index", 0)
-    inputs = ["-loop", "1", "-i", base_png]
-    fparts = [f"[0:v]scale={W}:{H},fps=30,format=rgba[bg0]"]
+    inputs = ["-loop", "1", "-framerate", "30", "-i", base_png]
+    fparts = ["[0:v]format=rgba[bg0]"]
     cur, ni = "bg0", 1
     for i in range(3):
         if clips[i]:
             tx, ty = 78, sy + i * (rh + gp) + 16
-            inputs += ["-stream_loop", "-1", "-framerate", "30", "-i", clips[i], "-loop", "1", "-i", mask_png]
-            fparts += [f"[{ni}:v]scale={tw}:{th},format=rgba[{ni+1}:v]alphamerge[optc{i}]", f"[{cur}][optc{i}]overlay={tx}:{ty}:shortest=1[bg_opt{i}]"]
+            inputs += ["-framerate", "30", "-i", clips[i], "-loop", "1", "-framerate", "30", "-i", mask_png]
+            fparts += [
+                f"[{ni}:v]scale={tw}:{th},format=rgba[vc{i}]",
+                f"[{ni+1}:v]scale={tw}:{th},format=gray[mk{i}]",
+                f"[vc{i}][mk{i}]alphamerge[optc{i}]",
+                f"[{cur}][optc{i}]overlay={tx}:{ty}:eof_action=repeat[bg_opt{i}]",
+            ]
             cur, ni = f"bg_opt{i}", ni + 2
     b_font = get_latin_font(34)
     for i in range(3):
@@ -318,8 +323,8 @@ def render_slot(base_png: str, item: dict, clips: list[str | None], mask_png: st
         bd.text((23, 21), ["A", "B", "C"][i], fill=(255, 248, 220, 255), font=b_font, anchor="mm")
         bp = os.path.join(work_dir, f"{tag}_b_{i}.png")
         bi.save(bp)
-        inputs += ["-loop", "1", "-i", bp]
-        fparts.append(f"[{cur}][{ni}:v]overlay={tx+10}:{ty+10}:shortest=1[bg_b{i}]")
+        inputs += ["-loop", "1", "-framerate", "30", "-i", bp]
+        fparts.append(f"[{cur}][{ni}:v]overlay={tx+10}:{ty+10}:eof_action=pass[bg_b{i}]")
         cur, ni = f"bg_b{i}", ni + 1
     fa = esc_dt(URDU_FONT_FILE)
     tsteps = [f"[{cur}]format=yuv420p[v0]"]
