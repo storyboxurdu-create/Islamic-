@@ -53,25 +53,14 @@ def clean_str(raw: str) -> str:
 
 
 def discover_urdu_font() -> str:
-    preferred = [
+    for p in [
         "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-    ]
-    for p in preferred:
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]:
         if os.path.exists(p):
             return p
-    try:
-        out = subprocess.check_output(
-            ["fc-list", ":lang=ur", "file"], text=True, stderr=subprocess.DEVNULL
-        )
-        for line in out.splitlines():
-            p = line.split(":")[0].strip()
-            if p and os.path.exists(p) and p.lower().endswith((".ttf", ".otf")):
-                return p
-    except Exception:
-        pass
     return "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
@@ -88,7 +77,7 @@ def get_latin_font(size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def escape_drawtext(s: str) -> str:
+def esc_dt(s: str) -> str:
     return (
         s.replace("\\", "\\\\")
         .replace(":", "\\:")
@@ -103,8 +92,8 @@ def run_cmd(cmd: list[str]):
     res = subprocess.run(cmd, capture_output=True, text=True)
     if res.returncode != 0:
         print("CMD FAILED:", " ".join(cmd))
-        print("STDERR:", res.stderr[-1500:])
-        raise RuntimeError(f"Command failed with exit code {res.returncode}")
+        print("STDERR:", res.stderr[-1200:])
+        raise RuntimeError(f"Exit {res.returncode}")
 
 
 def load_history() -> list[str]:
@@ -133,73 +122,36 @@ def generate_gemini_quiz() -> list[dict]:
     api_key = clean_str(os.environ.get("GEMINI_API_KEY", ""))
     if not api_key:
         return FALLBACK_QUIZ
-
-    used_questions = load_history()[-30:]
-    avoid_text = "\n".join(f"- {q}" for q in used_questions)
-
+    avoid_text = "\n".join(f"- {q}" for q in load_history()[-30:])
     prompt = f"""
-Generate 2 short, clear, engaging Islamic quiz questions in Urdu for a YouTube Short.
-Rules:
-- Use simple, natural Urdu (max 2 short lines per question, 1-3 Urdu words per option).
-- Each option (A, B, C) must include 1-2 simple concrete English search words for stock videos/photos (e.g. "money", "family", "mosque", "quran", "sleep").
-- Include correct_index (0, 1, or 2), answer_label in Urdu, question_speech (complete Urdu question + options), and answer_speech (clear Urdu answer).
-- Avoid repeating these previous questions:
+Generate 2 short Islamic quiz questions in Urdu for a YouTube Short.
+Rules: max 2 short lines per question, 1-3 Urdu words per option, and 1-2 simple English search words per option (e.g. "money", "family", "mosque", "quran", "sleep").
+Avoid:
 {avoid_text}
-
 Return ONLY valid JSON list of 2 items:
-[
-  {{
-    "question": "آسان اردو سوال سطر 1\\nسطر 2",
-    "options": [
-      ["A)", "simple word 1", "آسان آپشن 1"],
-      ["B)", "simple word 2", "آسان آپشن 2"],
-      ["C)", "simple word 3", "آسان آپشن 3"]
-    ],
-    "correct_index": 1,
-    "answer_label": "درست جواب: آسان آپشن 2",
-    "question_speech": "مکمل اردو سوال اور آپشنز؟",
-    "answer_speech": "درست جواب ہے: آسان آپشن 2۔"
-  }}
-]
+[{{"question":"سطر 1\\nسطر 2","options":[["A)","word1","آپشن 1"],["B)","word2","آپشن 2"],["C)","word3","آپشن 3"]],"correct_index":1,"answer_label":"درست جواب: آپشن 2","question_speech":"سوال اور آپشنز؟","answer_speech":"درست جواب ہے: آپشن 2۔"}}]
 """
     for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
-        url = (
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-            + model_name
-            + ":generateContent?key="
-            + api_key
-        )
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
         try:
-            res = requests.post(
-                url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25
-            )
+            res = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
             res.raise_for_status()
             txt = res.json()["candidates"][0]["content"]["parts"][0]["text"].strip()
             if txt.startswith("```"):
-                txt = txt.strip("`")
-                if txt.startswith("json"):
-                    txt = txt[4:]
-                txt = txt.strip()
+                txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.S).strip()
             data = json.loads(txt)
             if isinstance(data, list) and len(data) >= 2:
                 out = []
                 for item in data[:2]:
-                    opts = [
-                        (str(o[0]), str(o[1]), str(o[2]))
-                        for o in item.get("options", [])[:3]
-                    ]
+                    opts = [(str(o[0]), str(o[1]), str(o[2])) for o in item.get("options", [])[:3]]
                     if len(opts) == 3 and item.get("question"):
                         out.append({
                             "question": str(item["question"]),
                             "options": opts,
                             "correct_index": int(item.get("correct_index", 0)) % 3,
                             "answer_label": str(item.get("answer_label", "")),
-                            "question_speech": str(
-                                item.get("question_speech", item["question"])
-                            ),
-                            "answer_speech": str(
-                                item.get("answer_speech", item.get("answer_label", ""))
-                            ),
+                            "question_speech": str(item.get("question_speech", item["question"])),
+                            "answer_speech": str(item.get("answer_speech", item.get("answer_label", ""))),
                         })
                 if len(out) == 2:
                     return out
@@ -208,17 +160,30 @@ Return ONLY valid JSON list of 2 items:
     return FALLBACK_QUIZ
 
 
-def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
+def _download_valid_video(url: str, out_path: str) -> bool:
     clean_url = clean_str(url)
     if not clean_url.startswith(("http://", "https://")):
         return False
-    headers = {
-        "User-Agent": (
-            "IslamicQuizBot/1.0 ([https://example.com](https://example.com); contact@example.com) "
-            "Mozilla/5.0"
-        )
-    }
-    r = requests.get(clean_url, headers=headers, timeout=timeout, allow_redirects=True)
+    r = requests.get(clean_url, timeout=20, allow_redirects=True)
+    r.raise_for_status()
+    if len(r.content) < 10000:
+        return False
+    with open(out_path, "wb") as f:
+        f.write(r.content)
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out_path],
+        capture_output=True,
+        text=True,
+    )
+    return probe.returncode == 0 and "video" in probe.stdout
+
+
+def _download_valid_img(url: str, out_path: str) -> bool:
+    clean_url = clean_str(url)
+    if not clean_url.startswith(("http://", "https://")):
+        return False
+    headers = {"User-Agent": "IslamicQuizBot/1.0 ([https://example.com](https://example.com)) Mozilla/5.0"}
+    r = requests.get(clean_url, headers=headers, timeout=14, allow_redirects=True)
     r.raise_for_status()
     if len(r.content) < 2500:
         return False
@@ -231,182 +196,60 @@ def _download_valid_img(url: str, out_path: str, timeout: int = 14) -> bool:
     return True
 
 
-def _download_valid_video(url: str, out_path: str, timeout: int = 20) -> bool:
-    clean_url = clean_str(url)
-    if not clean_url.startswith(("http://", "https://")):
-        return False
-    r = requests.get(clean_url, timeout=timeout, allow_redirects=True)
-    r.raise_for_status()
-    if len(r.content) < 10000:
-        return False
-    with open(out_path, "wb") as f:
-        f.write(r.content)
-    probe = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "stream=codec_type",
-            "-of",
-            "csv=p=0",
-            out_path,
-        ],
-        capture_output=True,
-        text=True,
-    )
-    return probe.returncode == 0 and "video" in probe.stdout
-
-
-def _fetch_wikimedia_real_photo(short_q: str, out_path: str) -> bool:
-    headers = {
-        "User-Agent": (
-            "IslamicQuizBot/1.0 ([https://example.com](https://example.com); contact@example.com) "
-            "Mozilla/5.0"
-        )
-    }
-    try:
-        api_url = (
-            "[https://commons.wikimedia.org/w/api.php?action=query&format=json](https://commons.wikimedia.org/w/api.php?action=query&format=json)"
-            "&generator=search&gsrnamespace=6&gsrlimit=8&prop=imageinfo"
-            "&iiprop=url&iiurlwidth=480&gsrsearch=" + quote(short_q)
-        )
-        r = requests.get(api_url, headers=headers, timeout=14)
-        r.raise_for_status()
-        pages = (r.json().get("query") or {}).get("pages") or {}
-        for _, pdata in pages.items():
-            for info in (pdata.get("imageinfo") or []):
-                cand = info.get("thumburl") or info.get("url")
-                if cand and _download_valid_img(cand, out_path):
-                    return True
-    except Exception as e:
-        print("  Wikimedia photo err:", short_q, repr(e))
-    return False
-
-
 def build_rounded_mask_png(w: int, h: int, radius: int, out_png: str) -> str:
     mask = Image.new("L", (w, h), 0)
-    mdraw = ImageDraw.Draw(mask)
-    mdraw.rounded_rectangle([0, 0, w, h], radius=radius, fill=255)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w, h], radius=radius, fill=255)
     mask.save(out_png)
     return out_png
 
 
-def prepare_option_clip(
-    query: str,
-    work_dir: str,
-    tag: str,
-    w: int = 204,
-    h: int = 160,
-    clip_dur: float = 4.0,
-) -> str | None:
+def prepare_option_clip(query: str, work_dir: str, tag: str, w: int = 204, h: int = 160, clip_dur: float = 4.0) -> str | None:
     api_key = clean_str(os.environ.get("PIXABAY_API_KEY", ""))
-    cleaned_q = re.sub(r"[^A-Za-z\s]+", " ", query or "").strip()
-    words = [w_item for w_item in cleaned_q.split() if len(w_item) >= 2]
+    words = [item for item in re.sub(r"[^A-Za-z\s]+", " ", query or "").split() if len(item) >= 2]
     short_q = " ".join(words[:2])
     print(f"Media[{tag}] q='{short_q}' key_len={len(api_key)}")
-    if not short_q:
+    if not short_q or not api_key:
         return None
 
     raw_mp4 = os.path.join(work_dir, f"{tag}_raw.mp4")
-    got_video = False
-
-    if api_key:
-        try:
-            v_url = (
-                "[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=)"
-                + api_key
-                + "&q="
-                + quote(short_q)
-                + "&safesearch=true&per_page=5"
-            )
-            r = requests.get(v_url, timeout=12)
-            r.raise_for_status()
-            hits = r.json().get("hits", [])
-            print(f"  Pixabay video hits={len(hits)} for '{short_q}'")
-            for hit in hits:
-                vids = hit.get("videos", {})
-                candidate = (
-                    (vids.get("tiny") or {}).get("url")
-                    or (vids.get("small") or {}).get("url")
-                    or (vids.get("medium") or {}).get("url")
-                )
-                if candidate and _download_valid_video(candidate, raw_mp4):
-                    got_video = True
-                    print(f"  OK_VIDEO for '{short_q}'")
-                    break
-        except Exception as e:
-            print("  Pixabay video err:", short_q, repr(e))
-
-    if got_video:
-        try:
-            vf = (
-                f"trim=duration={clip_dur:.2f},setpts=PTS-STARTPTS,"
-                f"scale={w}:{h}:force_original_aspect_ratio=increase,"
-                f"crop={w}:{h},fps=30,format=rgba"
-            )
-            run_cmd([
-                "ffmpeg",
-                "-y",
-                "-i",
-                raw_mp4,
-                "-t",
-                f"{clip_dur:.2f}",
-                "-vf",
-                vf,
-                "-an",
-                "-c:v",
-                "png",
-                os.path.join(work_dir, f"{tag}_frames_%04d.png"),
-            ])
-            return os.path.join(work_dir, f"{tag}_frames_%04d.png")
-        except Exception as e:
-            print("  Video frame extract err:", short_q, repr(e))
+    try:
+        v_url = f"[https://pixabay.com/api/videos/?key=](https://pixabay.com/api/videos/?key=){api_key}&q={quote(short_q)}&safesearch=true&per_page=5"
+        r = requests.get(v_url, timeout=12)
+        r.raise_for_status()
+        hits = r.json().get("hits", [])
+        print(f"  Pixabay video hits={len(hits)} for '{short_q}'")
+        for hit in hits:
+            vids = hit.get("videos", {})
+            cand = (vids.get("tiny") or {}).get("url") or (vids.get("small") or {}).get("url") or (vids.get("medium") or {}).get("url")
+            if cand and _download_valid_video(cand, raw_mp4):
+                vf = f"trim=duration={clip_dur:.2f},setpts=PTS-STARTPTS,scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},fps=30,format=rgba"
+                run_cmd(["ffmpeg", "-y", "-i", raw_mp4, "-t", f"{clip_dur:.2f}", "-vf", vf, "-an", "-c:v", "png", os.path.join(work_dir, f"{tag}_frames_%04d.png")])
+                print(f"  OK_VIDEO for '{short_q}'")
+                return os.path.join(work_dir, f"{tag}_frames_%04d.png")
+    except Exception as e:
+        print("  Pixabay video err:", short_q, repr(e))
 
     photo_jpg = os.path.join(work_dir, f"{tag}_photo.jpg")
-    got_photo = False
-    if api_key:
-        try:
-            p_url = (
-                "[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=)"
-                + api_key
-                + "&q="
-                + quote(short_q)
-                + "&image_type=photo&safesearch=true&per_page=6"
-            )
-            r = requests.get(p_url, timeout=10)
-            r.raise_for_status()
-            hits = r.json().get("hits", [])
-            print(f"  Pixabay photo hits={len(hits)} for '{short_q}'")
-            for hit in hits:
-                img_url = hit.get("webformatURL") or hit.get("largeImageURL")
-                if img_url and _download_valid_img(img_url, photo_jpg):
-                    got_photo = True
-                    break
-        except Exception as e:
-            print("  Pixabay photo err:", short_q, repr(e))
-
-    if not got_photo:
-        got_photo = _fetch_wikimedia_real_photo(short_q, photo_jpg)
-
-    if got_photo and os.path.exists(photo_jpg):
-        im = Image.open(photo_jpg).convert("RGB")
-        n_frames = int(clip_dur * 30)
-        for f_i in range(n_frames):
-            t_frac = f_i / max(1, n_frames - 1)
-            zoom = 1.0 + 0.08 * math.sin(t_frac * math.pi)
-            sw, sh = int(w * zoom), int(h * zoom)
-            sc = max(sw / im.width, sh / im.height)
-            rw, rh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
-            resized = im.resize((rw, rh), Image.Resampling.LANCZOS)
-            x0 = max(0, (rw - sw) // 2)
-            y0 = max(0, (rh - sh) // 2)
-            sub = resized.crop((x0, y0, x0 + sw, y0 + sh)).resize(
-                (w, h), Image.Resampling.LANCZOS
-            )
-            sub.save(os.path.join(work_dir, f"{tag}_frames_{f_i+1:04d}.png"))
-        return os.path.join(work_dir, f"{tag}_frames_%04d.png")
-
+    try:
+        p_url = f"[https://pixabay.com/api/?key=](https://pixabay.com/api/?key=){api_key}&q={quote(short_q)}&image_type=photo&safesearch=true&per_page=6"
+        r = requests.get(p_url, timeout=10)
+        r.raise_for_status()
+        hits = r.json().get("hits", [])
+        for hit in hits:
+            img_url = hit.get("webformatURL") or hit.get("largeImageURL")
+            if img_url and _download_valid_img(img_url, photo_jpg):
+                im = Image.open(photo_jpg).convert("RGB")
+                n_frames = int(clip_dur * 30)
+                for f_i in range(n_frames):
+                    zoom = 1.0 + 0.08 * math.sin((f_i / max(1, n_frames - 1)) * math.pi)
+                    sw, sh = int(w * zoom), int(h * zoom)
+                    sc = max(sw / im.width, sh / im.height)
+                    rw, rh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
+                    sub = im.resize((rw, rh), Image.Resampling.LANCZOS).crop(((rw - sw) // 2, (rh - sh) // 2, (rw + sw) // 2, (rh + sh) // 2)).resize((w, h), Image.Resampling.LANCZOS)
+                    sub.save(os.path.join(work_dir, f"{tag}_frames_{f_i+1:04d}.png"))
+                return os.path.join(work_dir, f"{tag}_frames_%04d.png")
+    except Exception as e:
+        print("  Pixabay photo err:", short_q, repr(e))
     return None
 
 
@@ -415,193 +258,60 @@ def make_madinah_background() -> Image.Image:
     draw = ImageDraw.Draw(base)
     for y in range(H):
         t = y / H
-        r = int(10 + 8 * t)
-        g = int(46 + 34 * math.sin(t * math.pi) - 10 * t)
-        b = int(38 + 26 * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b))
-
+        draw.line([(0, y), (W, y)], fill=(int(10 + 8 * t), int(46 + 34 * math.sin(t * math.pi) - 10 * t), int(38 + 26 * t)))
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     gdraw = ImageDraw.Draw(glow)
     gdraw.ellipse([120, 120, 960, 620], fill=(212, 175, 55, 42))
     gdraw.ellipse([60, 760, 1020, 1620], fill=(28, 128, 96, 55))
-    glow = glow.filter(ImageFilter.GaussianBlur(95))
-    composed = Image.alpha_composite(base.convert("RGBA"), glow)
-
-    arch = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    adraw = ImageDraw.Draw(arch)
-    for offset_x, arch_w, arch_top, alpha in [
-        (220, 640, 1460, 26),
-        (50, 320, 1560, 20),
-        (710, 320, 1560, 20),
-    ]:
-        adraw.pieslice(
-            [offset_x, arch_top, offset_x + arch_w, arch_top + arch_w],
-            180,
-            360,
-            fill=(235, 205, 110, alpha),
-        )
-        adraw.rectangle(
-            [offset_x, arch_top + arch_w // 2, offset_x + arch_w, H],
-            fill=(235, 205, 110, alpha),
-        )
-    arch = arch.filter(ImageFilter.GaussianBlur(12))
-    return Image.alpha_composite(composed, arch).convert("RGB")
+    return Image.alpha_composite(base.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(95))).convert("RGB")
 
 
-def draw_soft_card(
-    canvas_rgba: Image.Image,
-    box: list[int],
-    radius: int,
-    fill: tuple[int, int, int, int],
-    outline: tuple[int, int, int, int],
-    shadow_color: tuple[int, int, int, int] = (4, 16, 14, 115),
-    width: int = 3,
-):
-    shadow = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
-    sdraw = ImageDraw.Draw(shadow)
-    sdraw.rounded_rectangle(
-        [box[0], box[1] + 10, box[2], box[3] + 14],
-        radius=radius,
-        fill=shadow_color,
-    )
-    shadow = shadow.filter(ImageFilter.GaussianBlur(16))
-    canvas_rgba.alpha_composite(shadow)
-
+def draw_soft_card(canvas_rgba: Image.Image, box: list[int], radius: int, fill, outline, width: int = 3):
     layer = Image.new("RGBA", canvas_rgba.size, (0, 0, 0, 0))
-    ldraw = ImageDraw.Draw(layer)
-    ldraw.rounded_rectangle(
-        box, radius=radius, fill=fill, outline=outline, width=width
-    )
+    ImageDraw.Draw(layer).rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=width)
     canvas_rgba.alpha_composite(layer)
 
 
-def render_base_card_png(
-    item: dict,
-    out_png: str,
-    timer_num: int | None = None,
-    show_answer: bool = False,
-) -> str:
+def render_base_card_png(item: dict, out_png: str, timer_num: int | None = None, show_answer: bool = False) -> str:
     bg = make_madinah_background().convert("RGBA")
     timer_font = get_latin_font(54)
-
-    draw_soft_card(
-        bg,
-        [330, 106, 750, 164],
-        radius=29,
-        fill=(20, 62, 52, 238),
-        outline=(218, 178, 76, 220),
-        shadow_color=(4, 16, 14, 90),
-        width=2,
-    )
-
-    draw_soft_card(
-        bg,
-        [58, 192, 1022, 588],
-        radius=34,
-        fill=(252, 250, 244, 252),
-        outline=(214, 176, 82, 210),
-        shadow_color=(4, 16, 14, 120),
-        width=3,
-    )
+    draw_soft_card(bg, [330, 106, 750, 164], 29, (20, 62, 52, 238), (218, 178, 76, 220), 2)
+    draw_soft_card(bg, [58, 192, 1022, 588], 34, (252, 250, 244, 252), (214, 176, 82, 210), 3)
 
     if timer_num is not None and not show_answer:
         bx1, by1, bx2, by2 = 84, 616, 996, 650
-        draw_soft_card(
-            bg,
-            [bx1, by1, bx2, by2],
-            radius=17,
-            fill=(18, 56, 48, 230),
-            outline=(214, 176, 82, 140),
-            shadow_color=(4, 16, 14, 70),
-            width=2,
-        )
-        frac = max(0.06, min(1.0, timer_num / 5.0))
-        fw = max(24, int((bx2 - bx1 - 10) * frac))
-        bdraw = ImageDraw.Draw(bg)
-        bdraw.rounded_rectangle(
-            [bx1 + 5, by1 + 5, bx1 + 5 + fw, by2 - 5],
-            radius=12,
-            fill=(226, 182, 72, 255),
-        )
+        draw_soft_card(bg, [bx1, by1, bx2, by2], 17, (18, 56, 48, 230), (214, 176, 82, 140), 2)
+        fw = max(24, int((bx2 - bx1 - 10) * max(0.06, min(1.0, timer_num / 5.0))))
+        ImageDraw.Draw(bg).rounded_rectangle([bx1 + 5, by1 + 5, bx1 + 5 + fw, by2 - 5], radius=12, fill=(226, 182, 72, 255))
 
-    start_y = 678
-    row_h = 192
-    gap = 22
+    start_y, row_h, gap = 678, 192, 22
     correct_idx = item.get("correct_index", 0)
-
     for idx in range(3):
         y1 = start_y + idx * (row_h + gap)
-        y2 = y1 + row_h
         is_win = show_answer and (idx == correct_idx)
-
-        if is_win:
-            fill_col = (255, 247, 204, 255)
-            out_col = (46, 175, 102, 255)
-            b_w = 4
-        else:
-            fill_col = (252, 250, 244, 248)
-            out_col = (214, 176, 82, 165)
-            b_w = 3
-
         draw_soft_card(
             bg,
-            [58, y1, 1022, y2],
-            radius=28,
-            fill=fill_col,
-            outline=out_col,
-            shadow_color=(4, 16, 14, 105),
-            width=b_w,
+            [58, y1, 1022, y1 + row_h],
+            28,
+            (255, 247, 204, 255) if is_win else (252, 250, 244, 248),
+            (46, 175, 102, 255) if is_win else (214, 176, 82, 165),
+            4 if is_win else 3,
         )
 
     if timer_num is not None and not show_answer:
-        draw_soft_card(
-            bg,
-            [445, 1326, 635, 1426],
-            radius=28,
-            fill=(16, 52, 44, 245),
-            outline=(226, 182, 72, 235),
-            shadow_color=(4, 16, 14, 110),
-            width=3,
-        )
-        fdraw = ImageDraw.Draw(bg)
-        fdraw.text(
-            (540, 1376),
-            str(timer_num),
-            fill=(248, 212, 92, 255),
-            font=timer_font,
-            anchor="mm",
-        )
+        draw_soft_card(bg, [445, 1326, 635, 1426], 28, (16, 52, 44, 245), (226, 182, 72, 235), 3)
+        ImageDraw.Draw(bg).text((540, 1376), str(timer_num), fill=(248, 212, 92, 255), font=timer_font, anchor="mm")
 
     if show_answer and item.get("answer_label"):
-        draw_soft_card(
-            bg,
-            [58, 1326, 1022, 1426],
-            radius=28,
-            fill=(20, 118, 72, 250),
-            outline=(232, 194, 88, 240),
-            shadow_color=(4, 16, 14, 120),
-            width=3,
-        )
+        draw_soft_card(bg, [58, 1326, 1022, 1426], 28, (20, 118, 72, 250), (232, 194, 88, 240), 3)
 
     bg.convert("RGB").save(out_png)
     return out_png
 
 
-def render_slot_clip_with_ffmpeg(
-    base_png: str,
-    item: dict,
-    clip_patterns: list[str | None],
-    mask_png: str,
-    dur: float,
-    out_mp4: str,
-    work_dir: str,
-    tag: str,
-    show_answer: bool = False,
-):
+def render_slot_clip_with_ffmpeg(base_png: str, item: dict, clip_patterns: list[str | None], mask_png: str, dur: float, out_mp4: str, work_dir: str, tag: str, show_answer: bool = False):
     thumb_w, thumb_h = 204, 160
-    start_y = 678
-    row_h = 192
-    gap = 22
+    start_y, row_h, gap = 678, 192, 22
     correct_idx = item.get("correct_index", 0)
 
     inputs = ["-loop", "1", "-i", base_png]
@@ -610,26 +320,19 @@ def render_slot_clip_with_ffmpeg(
     next_idx = 1
 
     for idx in range(3):
-        thumb_x = 78
-        thumb_y = start_y + idx * (row_h + gap) + 16
         pat = clip_patterns[idx]
         if pat:
+            thumb_x = 78
+            thumb_y = start_y + idx * (row_h + gap) + 16
             inputs.extend(["-stream_loop", "-1", "-framerate", "30", "-i", pat])
             v_in = f"{next_idx}:v"
             next_idx += 1
             inputs.extend(["-loop", "1", "-i", mask_png])
             m_in = f"{next_idx}:v"
             next_idx += 1
-
-            t_clip = f"optc{idx}"
-            out_mix = f"bg_opt{idx}"
-            filter_parts.append(
-                f"[{v_in}]scale={thumb_w}:{thumb_h},format=rgba[{m_in}]alphamerge[{t_clip}]"
-            )
-            filter_parts.append(
-                f"[{cur_label}][{t_clip}]overlay={thumb_x}:{thumb_y}:shortest=1[{out_mix}]"
-            )
-            cur_label = out_mix
+            filter_parts.append(f"[{v_in}]scale={thumb_w}:{thumb_h},format=rgba[{m_in}]alphamerge[optc{idx}]")
+            filter_parts.append(f"[{cur_label}][optc{idx}]overlay={thumb_x}:{thumb_y}:shortest=1[bg_opt{idx}]")
+            cur_label = f"bg_opt{idx}"
 
     badge_font = get_latin_font(34)
     for idx in range(3):
@@ -638,78 +341,101 @@ def render_slot_clip_with_ffmpeg(
         is_win = show_answer and (idx == correct_idx)
         badge_img = Image.new("RGBA", (46, 42), (0, 0, 0, 0))
         bdr = ImageDraw.Draw(badge_img)
-        bdr.rounded_rectangle(
-            [0, 0, 46, 42],
-            radius=11,
-            fill=(22, 122, 74, 255) if is_win else (18, 54, 46, 245),
-            outline=(226, 182, 72, 220),
-            width=2,
-        )
-        bdr.text(
-            (23, 21),
-            ["A", "B", "C"][idx],
-            fill=(255, 248, 220, 255),
-            font=badge_font,
-            anchor="mm",
-        )
+        bdr.rounded_rectangle([0, 0, 46, 42], radius=11, fill=(22, 122, 74, 255) if is_win else (18, 54, 46, 245), outline=(226, 182, 72, 220), width=2)
+        bdr.text((23, 21), ["A", "B", "C"][idx], fill=(255, 248, 220, 255), font=badge_font, anchor="mm")
         b_png = os.path.join(work_dir, f"{tag}_badge_{idx}.png")
         badge_img.save(b_png)
         inputs.extend(["-loop", "1", "-i", b_png])
         b_in = f"{next_idx}:v"
         next_idx += 1
-        out_b = f"bg_b{idx}"
-        filter_parts.append(
-            f"[{cur_label}][{b_in}]overlay={thumb_x + 10}:{thumb_y + 10}:shortest=1[{out_b}]"
-        )
-        cur_label = out_b
+        filter_parts.append(f"[{cur_label}][{b_in}]overlay={thumb_x + 10}:{thumb_y + 10}:shortest=1[bg_b{idx}]")
+        cur_label = f"bg_b{idx}"
 
-    font_arg = escape_drawtext(URDU_FONT_FILE)
+    font_arg = esc_dt(URDU_FONT_FILE)
     text_steps = [f"[{cur_label}]format=yuv420p[v_pre]"]
     t_cur = "v_pre"
-
-    tag_txt = escape_drawtext("مدینہ کوئز")
-    text_steps.append(
-        f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{tag_txt}':fontcolor=#F5DF98:fontsize=34:x=(w-text_w)/2:y=135-text_h/2[v_tag]"
-    )
+    text_steps.append(f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{esc_dt('مدینہ کوئز')}':fontcolor=#F5DF98:fontsize=34:x=(w-text_w)/2:y=135-text_h/2[v_tag]")
     t_cur = "v_tag"
 
     q_lines = [ln.strip() for ln in item["question"].split("\n") if ln.strip()]
-    q_positions = (
-        [(q_lines[0], 390)]
-        if len(q_lines) == 1
-        else [(q_lines[0], 338), (q_lines[1], 442)]
-    )
-    for q_i, (q_line, y_pos) in enumerate(q_positions):
-        q_esc = escape_drawtext(q_line)
-        nxt = f"v_q{q_i}"
-        text_steps.append(
-            f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{q_esc}':fontcolor=#132420:fontsize=68:x=(w-text_w)/2:y={y_pos}-text_h/2[{nxt}]"
-        )
-        t_cur = nxt
+    q_pos = [(q_lines[0], 390)] if len(q_lines) == 1 else [(q_lines[0], 338), (q_lines[1], 442)]
+    for q_i, (ql, yp) in enumerate(q_pos):
+        text_steps.append(f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{esc_dt(ql)}':fontcolor=#132420:fontsize=68:x=(w-text_w)/2:y={yp}-text_h/2[v_q{q_i}]")
+        t_cur = f"v_q{q_i}"
 
-    for idx, (_, _, label) in enumerate(item["options"][:3]):
-        y_center = start_y + idx * (row_h + gap) + row_h // 2
-        opt_esc = escape_drawtext(label.strip())
-        nxt = f"v_o{idx}"
-        text_steps.append(
-            f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{opt_esc}':fontcolor=#132420:fontsize=56:x=984-text_w:y={y_center}-text_h/2[{nxt}]"
-        )
-        t_cur = nxt
+    for idx, (_, _, lbl) in enumerate(item["options"][:3]):
+        yc = start_y + idx * (row_h + gap) + row_h // 2
+        text_steps.append(f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{esc_dt(lbl.strip())}':fontcolor=#132420:fontsize=56:x=984-text_w:y={yc}-text_h/2[v_o{idx}]")
+        t_cur = f"v_o{idx}"
 
     if show_answer and item.get("answer_label"):
-        ans_esc = escape_drawtext(item["answer_label"].strip())
-        text_steps.append(
-            f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{ans_esc}':fontcolor=#FFFDF5:fontsize=46:x=(w-text_w)/2:y=1376-text_h/2[v_out]"
-        )
+        text_steps.append(f"[{t_cur}]drawtext=fontfile='{font_arg}':text='{esc_dt(item['answer_label'].strip())}':fontcolor=#FFFDF5:fontsize=46:x=(w-text_w)/2:y=1376-text_h/2[v_out]")
         t_cur = "v_out"
 
-    fc_expr = ";".join(filter_parts + text_steps)
-    cmd = ["ffmpeg", "-y"] + inputs + [
-        "-filter_complex",
-        fc_expr,
-        "-map",
-        f"[{t_cur}]",
-        "-t",
-        f"{dur:.3f}",
-        "-c:v",
-        "libx26
+    run_cmd(["ffmpeg", "-y"] + inputs + ["-filter_complex", ";".join(filter_parts + text_steps), "-map", f"[{t_cur}]", "-t", f"{dur:.3f}", "-c:v", "libx264", "-preset", "fast", "-crf", "21", out_mp4])
+
+
+async def _tts_save(text: str, out_mp3: str):
+    for voice in ["ur-PK-AsadNeural", "ur-PK-UzmaNeural"]:
+        try:
+            await asyncio.wait_for(edge_tts.Communicate(text, voice=voice, rate="+0%", pitch="-2Hz").save(out_mp3), timeout=20)
+            if os.path.exists(out_mp3) and os.path.getsize(out_mp3) > 400:
+                return
+        except Exception as e:
+            print("TTS retry:", voice, e)
+
+
+def _mp3_to_samples(mp3_path: str, sr: int, work_dir: str, tag: str) -> list[float]:
+    if not (HAS_TTS and os.path.exists(mp3_path) and os.path.getsize(mp3_path) > 400):
+        return []
+    wav_tmp = os.path.join(work_dir, f"{tag}_tmp.wav")
+    try:
+        run_cmd(["ffmpeg", "-y", "-i", mp3_path, "-ar", str(sr), "-ac", "1", "-f", "wav", wav_tmp])
+        with wave.open(wav_tmp, "rb") as wf:
+            n = wf.getnframes()
+            raw = struct.unpack(f"<{n}h", wf.readframes(n))
+            return [(x / 32768.0) * 0.96 for x in raw]
+    except Exception as e:
+        print("WAV decode err:", tag, e)
+        return []
+
+
+def build_question_track(item: dict, out_wav: str, work_dir: str) -> tuple[str, float, float, float]:
+    sr = 44100
+    base = os.path.basename(out_wav)
+    q_samples, a_samples = [], []
+    if HAS_TTS and item.get("question_speech", "").strip():
+        q_mp3 = os.path.join(work_dir, f"{base}_q.mp3")
+        asyncio.run(_tts_save(item["question_speech"], q_mp3))
+        q_samples = _mp3_to_samples(q_mp3, sr, work_dir, f"{base}_q")
+    intro_dur = max(3.0, len(q_samples) / sr + 0.25)
+
+    a_txt = item.get("answer_speech", item.get("answer_label", ""))
+    if HAS_TTS and a_txt.strip():
+        a_mp3 = os.path.join(work_dir, f"{base}_a.mp3")
+        asyncio.run(_tts_save(a_txt, a_mp3))
+        a_samples = _mp3_to_samples(a_mp3, sr, work_dir, f"{base}_a")
+
+    buzz_dur = 0.8
+    ans_dur = max(2.2, buzz_dur + len(a_samples) / sr + 0.35)
+    timer_dur = 5.0
+    total_dur = intro_dur + timer_dur + ans_dur
+    samples = [0.0] * int(total_dur * sr)
+
+    for i, val in enumerate(q_samples):
+        if i < len(samples):
+            samples[i] += val
+
+    for sec_i in range(5):
+        s_i = int((intro_dur + sec_i) * sr)
+        for k in range(int(0.06 * sr)):
+            if s_i + k < len(samples):
+                env = math.exp(-k / (0.016 * sr))
+                samples[s_i + k] += 0.34 * env * math.sin(2 * math.pi * 1650 * (k / sr)) + 0.16 * env * math.sin(2 * math.pi * 680 * (k / sr))
+
+    b_start_i = int((intro_dur + timer_dur) * sr)
+    b_len = int(buzz_dur * sr)
+    for k in range(b_len):
+        if b_start_i + k < len(samples):
+            fade = min(1.0, k / (0.015 * sr)) * min(1.0, (b_len - k) / (0.06 * sr))
+            samples[b_start_i + k] += (0.2
