@@ -1,77 +1,219 @@
 import glob
 import json
 import os
+import re
+import requests
 
 STOCK_DIR = os.path.abspath("question_stock")
-USED_FILE = os.path.abspath("used_questions.json")
+SEEN_FILE = os.path.abspath("stock_seen.json")
+API_ROOT = "https://" + "generativelanguage.googleapis.com/v1beta"
 
 
-def _normalize_q(text: str) -> str:
+def _clean_key(raw: str) -> str:
+    return "".join(ch for ch in (raw or "") if ord(ch) < 128 and not ch.isspace())
+
+
+def _norm(text: str) -> str:
     return " ".join((text or "").split()).strip()
 
 
-def load_used_questions() -> set[str]:
-    if not os.path.exists(USED_FILE):
-        return set()
-    try:
-        with open(USED_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, list):
-            return {_normalize_q(x) for x in data if _normalize_q(x)}
-    except Exception as e:
-        print("Used list read err:", repr(e))
-    return set()
-
-
-def mark_questions_used(questions: list[str]) -> None:
-    used = load_used_questions()
-    for q in questions:
-        nq = _normalize_q(q)
-        if nq:
-            used.add(nq)
-    with open(USED_FILE, "w", encoding="utf-8") as f:
-        json.dump(sorted(used), f, ensure_ascii=False, indent=2)
-
-
-def pick_unused_stock_questions(limit: int = 2) -> list[dict]:
-    if not os.path.isdir(STOCK_DIR):
-        return []
-    used = load_used_questions()
-    picked: list[dict] = []
-
-    for path in sorted(glob.glob(os.path.join(STOCK_DIR, "*.json"))):
+def _load_seen() -> set[str]:
+    seen = set()
+    if os.path.exists(SEEN_FILE):
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                items = json.load(f)
-            if not isinstance(items, list):
-                continue
-            for it in items:
-                if not isinstance(it, dict) or not it.get("question"):
-                    continue
-                q_text = str(it["question"])
-                if _normalize_q(q_text) in used:
-                    continue
-                raw_opts = it.get("options", [])[:3]
-                if len(raw_opts) != 3:
-                    continue
-                opts = []
-                for idx_o, o in enumerate(raw_opts):
-                    b_lbl = str(o[0]) if len(o) > 0 else f"{['A', 'B', 'C'][idx_o]})"
-                    en_q = str(o[1]).strip() if len(o) > 1 else ""
-                    ur_lbl = str(o[2]).strip() if len(o) > 2 else str(o[1]).strip()
-                    opts.append((b_lbl, en_q, ur_lbl))
-                al = str(it.get("answer_label", ""))
-                picked.append({
-                    "question": q_text,
-                    "options": opts,
-                    "correct_index": int(it.get("correct_index", 0)) % 3,
-                    "answer_label": al,
-                    "question_speech": str(it.get("question_speech", q_text)),
-                    "answer_speech": str(it.get("answer_speech", al)),
-                })
-                if len(picked) >= limit:
-                    return picked
+            with open(SEEN_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                seen.update(_norm(x) for x in data if _norm(x))
         except Exception as e:
-            print("Stock file err:", os.path.basename(path), repr(e))
+            print("Seen read err:", repr(e))
 
-    return picked
+    for p in sorted(glob.glob(os.path.join(STOCK_DIR, "*.json"))):
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                items = json.load(f)
+            if isinstance(items, list):
+                for it in items:
+                    if isinstance(it, dict) and it.get("question"):
+                        seen.add(_norm(str(it["question"])))
+        except Exception as e:
+            print("Scan err:", os.path.basename(p), repr(e))
+    return seen
+
+
+def _save_seen(seen: set[str]) -> None:
+    with open(SEEN_FILE, "w", encoding="utf-8") as f:
+        json.dump(sorted(seen), f, ensure_ascii=False, indent=2)
+
+
+def _next_batch_path() -> str:
+    os.makedirs(STOCK_DIR, exist_ok=True)
+    existing = sorted(glob.glob(os.path.join(STOCK_DIR, "success_batch_*.json")))
+    nums = []
+    for p in existing:
+        m = re.search(r"success_batch_(\d+)\.json$", os.path.basename(p))
+        if m:
+            nums.append(int(m.group(1)))
+    nxt = (max(nums) + 1) if nums else 1
+    return os.path.join(STOCK_DIR, f"success_batch_{nxt:04d}.json")
+
+
+def _is_good_text_model(name: str) -> bool:
+    low = name.lower()
+    if "gemini" not in low:
+        return False
+    bad_words = ("tts", "audio", "image", "embedding", "veo", "imagen", "live", "aqa")
+    return not any(b in low for b in bad_words)
+
+
+def _candidate_models(api_key: str) -> list[str]:
+    found: list[str] = []
+    try:
+        r = requests.get(f"{API_ROOT}/models", params={"key": api_key}, timeout=20)
+        r.raise_for_status()
+        for m in r.json().get("models", []):
+            name = str(m.get("name", "")).replace("models/", "").strip()
+            methods = m.get("supportedGenerationMethods", []) or []
+            if name and _is_good_text_model(name) and ("generateContent" in methods or not methods):
+                found.append(name)
+    except Exception as e:
+        print("ListModels err:", repr(e))
+
+    preferred = [
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-1.5-flash",
+    ]
+    ordered = [m for m in preferred if m in found] + [m for m in found if m not in preferred]
+    for fb in preferred:
+        if fb not in ordered:
+            ordered.append(fb)
+    return ordered[:6]
+
+
+def _extract_json_list(txt: str) -> list[dict]:
+    s = (txt or "").strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```(?:json)?\s*|\s*```$", "", s, flags=re.S).strip()
+    try:
+        parsed = json.loads(s)
+        if isinstance(parsed, list):
+            return parsed
+        if isinstance(parsed, dict):
+            for v in parsed.values():
+                if isinstance(v, list):
+                    return v
+    except Exception:
+        pass
+    m = re.search(r"\[[\s\S]*\]", s)
+    if m:
+        parsed = json.loads(m.group(0))
+        if isinstance(parsed, list):
+            return parsed
+    return []
+
+
+def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
+    api_key = _clean_key(os.environ.get("GEMINI_API_KEY", ""))
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is missing")
+
+    avoid_txt = "\n".join(f"- {q}" for q in avoid_sample[-50:])
+    prompt = (
+        f"Generate {count} unique short quiz questions in Urdu about worldly success "
+        "(discipline, hard work, skills, habits, time management, money wisdom, focus, patience) for a YouTube Short.\n"
+        "Rules:\n"
+        "- Question: max 2 short lines in simple natural Urdu.\n"
+        "- Each of the 3 options (A, B, C): [\"A)\", \"2-3 word visual English scene\", \"1-3 Urdu words\"].\n"
+        "- correct_index must be 0, 1, or 2.\n"
+        "- Include answer_label in Urdu, question_speech, and answer_speech.\n"
+        f"Do not repeat these questions:\n{avoid_txt}\n"
+        "Return ONLY a valid JSON list."
+    )
+
+    for model_name in _candidate_models(api_key):
+        try:
+            r = requests.post(
+                f"{API_ROOT}/models/{model_name}:generateContent",
+                params={"key": api_key},
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+                timeout=90,
+            )
+            r.raise_for_status()
+            txt = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+            data = _extract_json_list(txt)
+            if data:
+                print("Using model:", model_name, "raw_count:", len(data))
+                return data
+            print("Empty/unparsed list from:", model_name, "preview:", repr(txt[:200]))
+        except Exception as e:
+            print("Gemini batch err:", model_name, repr(e))
+    return []
+
+
+def generate_batch(batch_size: int = 25) -> int:
+    seen = _load_seen()
+    raw_items = _call_gemini_batch(batch_size, list(seen))
+    valid_new: list[dict] = []
+
+    for idx, it in enumerate(raw_items, start=1):
+        if not isinstance(it, dict) or not it.get("question"):
+            continue
+        q_str = str(it["question"]).strip()
+        qn = _norm(q_str)
+        if not qn or qn in seen:
+            continue
+        raw_opts = it.get("options", [])
+        if not isinstance(raw_opts, list) or len(raw_opts) != 3:
+            continue
+        opts = []
+        ok_opts = True
+        for oi, o in enumerate(raw_opts):
+            if not isinstance(o, (list, tuple)) or len(o) < 2:
+                ok_opts = False
+                break
+            b_lbl = str(o[0]).strip() or f"{['A', 'B', 'C'][oi]})"
+            en_scene = str(o[1]).strip()
+            ur_lbl = str(o[2]).strip() if len(o) > 2 else str(o[1]).strip()
+            if not ur_lbl:
+                ok_opts = False
+                break
+            if not en_scene:
+                en_scene = ur_lbl
+            opts.append([b_lbl, en_scene, ur_lbl])
+        if not ok_opts:
+            continue
+
+        ans_lbl = str(it.get("answer_label", "")).strip() or f"درست جواب: {opts[int(it.get('correct_index', 0)) % 3][2]}"
+        valid_new.append({
+            "id": str(it.get("id") or f"q_{len(seen) + idx:06d}"),
+            "question": q_str,
+            "options": opts,
+            "correct_index": int(it.get("correct_index", 0)) % 3,
+            "answer_label": ans_lbl,
+            "question_speech": str(it.get("question_speech", "")).strip() or q_str.replace("\n", " "),
+            "answer_speech": str(it.get("answer_speech", "")).strip() or ans_lbl,
+        })
+        seen.add(qn)
+
+    if not valid_new:
+        print("No new valid questions generated in this pass.")
+        return 0
+
+    out_path = _next_batch_path()
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(valid_new, f, ensure_ascii=False, indent=2)
+    _save_seen(seen)
+    print(f"Saved {len(valid_new)} questions -> {out_path} (total unique seen: {len(seen)})")
+    return len(valid_new)
+
+
+if __name__ == "__main__":
+    target_batches = int(os.environ.get("STOCK_BATCHES_PER_RUN", "1"))
+    per_batch = int(os.environ.get("STOCK_BATCH_SIZE", "25"))
+    total_added = 0
+    for _ in range(max(1, target_batches)):
+        total_added += generate_batch(batch_size=per_batch)
+    print(f"Done. Added {total_added} new questions.")
