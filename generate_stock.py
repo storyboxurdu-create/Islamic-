@@ -6,7 +6,7 @@ import requests
 
 STOCK_DIR = os.path.abspath("question_stock")
 SEEN_FILE = os.path.abspath("stock_seen.json")
-GEMINI_BASE_URL = "https://" + "generativelanguage.googleapis.com/v1beta/models"
+API_ROOT = "https://" + "generativelanguage.googleapis.com/v1beta"
 
 
 def _clean_key(raw: str) -> str:
@@ -58,6 +58,26 @@ def _next_batch_path() -> str:
     return os.path.join(STOCK_DIR, f"success_batch_{nxt:04d}.json")
 
 
+def _candidate_models(api_key: str) -> list[str]:
+    models: list[str] = []
+    try:
+        r = requests.get(f"{API_ROOT}/models", params={"key": api_key}, timeout=20)
+        r.raise_for_status()
+        for m in r.json().get("models", []):
+            name = str(m.get("name", "")).replace("models/", "").strip()
+            methods = m.get("supportedGenerationMethods", []) or []
+            if name and ("generateContent" in methods or not methods):
+                if "gemini" in name.lower() and "embedding" not in name.lower():
+                    models.append(name)
+    except Exception as e:
+        print("ListModels err:", repr(e))
+
+    for fallback in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-flash-latest"]:
+        if fallback not in models:
+            models.append(fallback)
+    return models[:6]
+
+
 def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
     api_key = _clean_key(os.environ.get("GEMINI_API_KEY", ""))
     if not api_key:
@@ -76,10 +96,10 @@ def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
         "Return ONLY a valid JSON list."
     )
 
-    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+    for model_name in _candidate_models(api_key):
         try:
             r = requests.post(
-                f"{GEMINI_BASE_URL}/{model_name}:generateContent",
+                f"{API_ROOT}/models/{model_name}:generateContent",
                 params={"key": api_key},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
                 timeout=45,
@@ -90,6 +110,7 @@ def _call_gemini_batch(count: int, avoid_sample: list[str]) -> list[dict]:
                 txt = re.sub(r"^```(?:json)?\s*|\s*```$", "", txt, flags=re.S).strip()
             data = json.loads(txt)
             if isinstance(data, list) and data:
+                print("Using model:", model_name)
                 return data
         except Exception as e:
             print("Gemini batch err:", model_name, repr(e))
