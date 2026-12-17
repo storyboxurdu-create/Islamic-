@@ -1,0 +1,28 @@
+[
+  {
+    "id": "s_001",
+    "question": "کامیاب لوگوں کی سب سے بڑی\nعادت کون سی ہوتی ہے؟",
+    "options": [
+      ["A)", "alarm clock morning", "صبح جلدی اٹھنا"],
+      ["B)", "sad face complaining", "شکایت کرنا"],
+      ["C)", "phone scrolling waste", "وقت ضائع کرنا"]
+    ],
+    "correct_index": 0,
+    "answer_label": "درست جواب: صبح جلدی اٹھنا",
+    "question_speech": "کامیاب لوگوں کی سب سے بڑی عادت کون سی ہوتی ہے؟ صبح جلدی اٹھنا، شکایت کرنا، یا وقت ضائع کرنا؟",
+    "answer_speech": "درست جواب ہے: صبح جلدی اٹھنا۔"
+  },
+  {
+    "id": "s_002",
+    "question": "ہنر سیکھنے میں سب سے\nاہم چیز کیا ہے؟",
+    "options": [
+      ["A)", "coin flip luck", "صرف قسمت"],
+      ["B)", "daily practice skill", "روزانہ مشق"],
+      ["C)", "waiting clock idle", "صرف انتظار"]
+    ],
+    "correct_index": 1,
+    "answer_label": "درست جواب: روزانہ مشق",
+    "question_speech": "ہنر سیکھنے میں سب سے اہم چیز کیا ہے؟ صرف قسمت، روزانہ مشق، یا صرف انتظار؟",
+    "answer_speech": "درست جواب ہے: روزانہ مشق۔"
+  }
+]
